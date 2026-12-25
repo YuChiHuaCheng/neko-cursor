@@ -328,8 +328,8 @@ public struct MenuBarPopoverView: View {
                 }
             }
 
-            HStack(spacing: 6) {
-                Text("Target dot")
+            HStack(spacing: 4) {
+                Text("Target")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(CatTheme.text)
                 Spacer()
@@ -338,21 +338,28 @@ public struct MenuBarPopoverView: View {
                     Button {
                         settings.pointerDotStyle = style
                     } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: style == .off ? "circle.slash" : (style == .classic ? "circle.inset.filled" : "scope"))
-                                .font(.system(size: 10, weight: .bold))
+                        HStack(spacing: 3) {
+                            Image(systemName: {
+                                switch style {
+                                case .off: return "circle.slash"
+                                case .classic: return "circle.inset.filled"
+                                case .yarn: return "tennisball.fill"
+                                case .laser: return "scope"
+                                }
+                            }())
+                                .font(.system(size: 9.5, weight: .bold))
                             Text(style.displayName)
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(.system(size: 10.5, weight: .semibold))
                         }
-                        .padding(.horizontal, 9)
+                        .padding(.horizontal, 7.5)
                         .padding(.vertical, 5)
                         .background(
                             active
-                                ? (style == .laser ? Color(red: 0.94, green: 0.24, blue: 0.24) : CatTheme.ink)
+                                ? (style == .laser ? Color(red: 0.94, green: 0.24, blue: 0.24) : (style == .yarn ? CatTheme.amber : CatTheme.ink))
                                 : CatTheme.ground,
                             in: Capsule()
                         )
-                        .foregroundStyle(active ? Color.white : CatTheme.text)
+                        .foregroundStyle(active ? (style == .yarn ? CatTheme.ink : Color.white) : CatTheme.text)
                     }
                     .buttonStyle(.plain)
                 }

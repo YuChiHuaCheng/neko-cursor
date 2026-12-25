@@ -1,6 +1,6 @@
 cask "cat-cursor" do
   version "1.0.0"
-  sha256 "0b840c6575c632e9e0577ba8eaaf448f0bf263158d9afc616792e1e4507223a6"
+  sha256 "55b1ae5e6b5451393429592f9a7e26ec338cbd2dc8fac85dff5b984b759651ff"
 
   url "https://github.com/YuChiHuaCheng/neko-cursor/releases/download/v#{version}/CatCursor-v#{version}-macOS-arm64.dmg"
   name "CatCursor"

@@ -139,21 +139,23 @@ public enum CursorFollowMode: String, CaseIterable, Codable, Sendable, Identifia
         }
     }
 
-    /// Screen-space extra offset in points applied in addition to paw-hotspot alignment.
+    /// Screen-space extra offset in points applied in addition to paw-hotspot alignment
+    /// so the cat never obscures the active click point during everyday work.
     public var offsetPoints: CGPoint {
         switch self {
         case .onPointer:
-            return .zero
+            return CGPoint(x: 16, y: 12)
         case .companion:
-            return CGPoint(x: 28, y: -22)
+            return CGPoint(x: 40, y: 28)
         }
     }
 }
 
-/// Visual style of the independent zero-lag pointer dot that the cat chases.
+/// Visual style of the independent zero-lag pointer target that the cat chases.
 public enum PointerDotStyle: String, CaseIterable, Codable, Sendable, Identifiable {
     case off
     case classic
+    case yarn
     case laser
 
     public var id: String { rawValue }
@@ -162,6 +164,7 @@ public enum PointerDotStyle: String, CaseIterable, Codable, Sendable, Identifiab
         switch self {
         case .off: return "Off"
         case .classic: return "Dot"
+        case .yarn: return "毛线球"
         case .laser: return "Laser"
         }
     }

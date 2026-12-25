@@ -115,7 +115,7 @@ public final class AppSettings: ObservableObject {
             self.pointerDotStyle = savedDot
         } else {
             let legacyDot = defaults.object(forKey: Keys.showHotspotDot) as? Bool ?? true
-            self.pointerDotStyle = legacyDot ? .classic : .off
+            self.pointerDotStyle = legacyDot ? .yarn : .off
         }
         self.hideSystemCursor = defaults.object(forKey: Keys.hideSystemCursor) as? Bool ?? true
         self.soundEnabled = defaults.object(forKey: Keys.soundEnabled) as? Bool ?? true
