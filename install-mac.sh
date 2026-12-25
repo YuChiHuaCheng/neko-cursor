@@ -3,7 +3,7 @@ set -euo pipefail
 
 REPO="YuChiHuaCheng/neko-cursor"
 VERSION="${CATCURSOR_VERSION:-1.0.0}"
-DMG_NAME="CatCursor-v${VERSION}-macOS-arm64.dmg"
+DMG_NAME="CatCursor-v${VERSION}-macOS-universal.dmg"
 DOWNLOAD_URL="https://github.com/${REPO}/releases/download/v${VERSION}/${DMG_NAME}"
 DEST_APP="/Applications/CatCursor.app"
 

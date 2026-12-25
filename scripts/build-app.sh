@@ -9,11 +9,11 @@ MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 ICONSET_DIR="$ROOT_DIR/build/AppIcon.iconset"
 
-BUILD_ARGS=(-c release)
-BUILD_LABEL="release"
-if [[ "${1:-}" == "--universal" ]]; then
-  BUILD_ARGS+=(--arch arm64 --arch x86_64)
-  BUILD_LABEL="release (universal: arm64 + x86_64)"
+BUILD_ARGS=(-c release --arch arm64 --arch x86_64)
+BUILD_LABEL="release (universal: arm64 + x86_64)"
+if [[ "${1:-}" == "--arm64-only" ]]; then
+  BUILD_ARGS=(-c release)
+  BUILD_LABEL="release (arm64 only)"
 fi
 
 echo "==> Building ${APP_NAME} (${BUILD_LABEL})..."
@@ -74,7 +74,7 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
-    <string>14.0</string>
+    <string>13.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>

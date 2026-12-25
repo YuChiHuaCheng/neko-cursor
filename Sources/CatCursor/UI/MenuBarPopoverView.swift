@@ -115,7 +115,7 @@ public struct MenuBarPopoverView: View {
         ("呼噜", "heart.fill", .purrAndTurn),
         ("转晕", "sparkles", .spinAndFall),
         ("伸懒腰", "arrow.up.left.and.arrow.down.right", .stretch),
-        ("打滚", "arrow.trianglehead.2.clockwise.rotate.90", .roll),
+        ("打滚", "arrow.2.circlepath", .roll),
         ("睡觉", "moon.zzz.fill", .sleep)
     ]
 

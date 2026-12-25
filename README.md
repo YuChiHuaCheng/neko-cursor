@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="macOS 14+ Apple Silicon" src="https://img.shields.io/badge/macOS-14%2B%20(.dmg)-050505?style=flat-square&logo=apple&logoColor=E9B53A" />
+  <img alt="macOS 13+ Apple Silicon & Intel" src="https://img.shields.io/badge/macOS-13%2B%20Universal%20(.dmg)-050505?style=flat-square&logo=apple&logoColor=E9B53A" />
   <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20(.exe)-050505?style=flat-square&logo=windows&logoColor=E9B53A" />
   <img alt="AI Customizer Skill" src="https://img.shields.io/badge/AI%20Skill-发照片定制自家猫-E9B53A?style=flat-square" />
   <img alt="License: Proprietary" src="https://img.shields.io/badge/License-All%20Rights%20Reserved-555555?style=flat-square" />
@@ -84,7 +84,7 @@ brew install --cask --no-quarantine cat-cursor
 ```
 
 #### 方式三：浏览器直接下载 `.dmg` 手动安装
-1. 下载 **`CatCursor-v1.0.0-macOS-arm64.dmg`**，双击挂载后将 **`CatCursor.app`** 拖入右侧 **`Applications`** 文件夹并启动。
+1. 下载 **`CatCursor-v1.0.0-macOS-universal.dmg`**（同时兼容 Apple Silicon M 系列与 Intel Mac，macOS 13+），双击挂载后将 **`CatCursor.app`** 拖入右侧 **`Applications`** 文件夹并启动。
 2. 由于本项目为免费开源应用（使用本地签名而未购买 \$99/年 Apple 开发者公证），从浏览器下载首次双击时会弹出 **「Apple could not verify "CatCursor.app"」** 提示：
    - 请先点击 **`Done`**（**不要点 `Move to Trash`**）；
    - 打开 **系统设置（System Settings） → 隐私与安全性（Privacy & Security）**，滑到底部找到拦截记录点击 **`仍要打开（Open Anyway）`** 即可永久放行；

@@ -8,7 +8,7 @@ if [ ! -d "$APP" ]; then
 fi
 
 VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
-DMG_NAME="CatCursor-v${VERSION}-macOS-arm64.dmg"
+DMG_NAME="CatCursor-v${VERSION}-macOS-universal.dmg"
 DMG_PATH="$TASK_DIR/$DMG_NAME"
 STAGE_DIR=$(mktemp -d -t catcursor-dmg)
 trap 'rm -rf "$STAGE_DIR"' EXIT
