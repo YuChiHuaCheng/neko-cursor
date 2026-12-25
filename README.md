@@ -69,12 +69,31 @@
 前往 **[GitHub Releases 最新版本](https://github.com/YuChiHuaCheng/cat-cursor/releases/latest)** 下载对应安装包：
 
 ### macOS（Apple Silicon · macOS 14+）
+
+#### 方式一：一键终端安装（推荐，打开不弹「无法验证」警告）
+打开「终端（Terminal）」粘贴执行一行命令，自动下载官方 Release、校验签名、安装到 `/Applications` 并直接启动：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/YuChiHuaCheng/cat-cursor/main/install-mac.sh | bash
+```
+
+#### 方式二：Homebrew 安装（同样不弹窗）
+```bash
+brew tap YuChiHuaCheng/cat-cursor https://github.com/YuChiHuaCheng/cat-cursor
+brew install --cask --no-quarantine cat-cursor
+```
+
+#### 方式三：浏览器直接下载 `.dmg` 手动安装
 1. 下载 **`CatCursor-v1.0.0-macOS-arm64.dmg`**，双击挂载后将 **`CatCursor.app`** 拖入右侧 **`Applications`** 文件夹并启动。
-2. 首次打开若 macOS 提示未公证开发者，请在「系统设置 → 隐私与安全性」点击「仍要打开」，或执行一次：
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/CatCursor.app
-   ```
-3. 如希望在浏览器、WPS 等其他软件内也实时响应全局点击与滚轮，可在菜单栏小猫弹窗底部点击黄色提示条授权一次「辅助功能（Accessibility）」。随时按 **`⌘⌥P`** 可一键暂停/恢复。
+2. 由于本项目为免费开源应用（使用本地签名而未购买 \$99/年 Apple 开发者公证），从浏览器下载首次双击时会弹出 **「Apple could not verify "CatCursor.app"」** 提示：
+   - 请先点击 **`Done`**（**不要点 `Move to Trash`**）；
+   - 打开 **系统设置（System Settings） → 隐私与安全性（Privacy & Security）**，滑到底部找到拦截记录点击 **`仍要打开（Open Anyway）`** 即可永久放行；
+   - 或在终端执行一次：
+     ```bash
+     xattr -dr com.apple.quarantine /Applications/CatCursor.app && open /Applications/CatCursor.app
+     ```
+
+> **全局点击感应提示**：如希望在浏览器、WPS 等其他软件内也实时响应全局点击与滚轮，可在菜单栏小猫弹窗底部点击黄色提示条授权一次「辅助功能（Accessibility）」。随时按 **`⌘⌥P`** 可一键暂停/恢复。
 
 ### Windows（Windows 10 / 11 x64）
 1. 下载 **`CatCursor-v1.0.0-Windows-x64.exe`**，无需安装与解压，直接双击运行即可。
