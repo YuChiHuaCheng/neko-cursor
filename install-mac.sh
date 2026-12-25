@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO="YuChiHuaCheng/cat-cursor"
+REPO="YuChiHuaCheng/neko-cursor"
 VERSION="${CATCURSOR_VERSION:-1.0.0}"
 DMG_NAME="CatCursor-v${VERSION}-macOS-arm64.dmg"
 DOWNLOAD_URL="https://github.com/${REPO}/releases/download/v${VERSION}/${DMG_NAME}"

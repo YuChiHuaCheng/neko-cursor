@@ -14,7 +14,7 @@
   <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20(.exe)-050505?style=flat-square&logo=windows&logoColor=E9B53A" />
   <img alt="AI Customizer Skill" src="https://img.shields.io/badge/AI%20Skill-发照片定制自家猫-E9B53A?style=flat-square" />
   <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-3FB950?style=flat-square" />
-  <a href="https://github.com/YuChiHuaCheng/cat-cursor/releases/latest"><img alt="Download DMG & EXE" src="https://img.shields.io/badge/Download-v1.0.0%20DMG%20%2F%20EXE-58A6FF?style=flat-square" /></a>
+  <a href="https://github.com/YuChiHuaCheng/neko-cursor/releases/latest"><img alt="Download DMG & EXE" src="https://img.shields.io/badge/Download-v1.0.0%20DMG%20%2F%20EXE-58A6FF?style=flat-square" /></a>
   <a href="#sponsor"><img alt="请作者喝杯咖啡" src="https://img.shields.io/badge/%E8%AF%B7%E4%BD%9C%E8%80%85%E5%96%9D%E6%9D%AF%E5%92%96%E5%95%A1-Sponsor-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=FFDD00&labelColor=222222" /></a>
 </p>
 
@@ -66,7 +66,7 @@
 
 ## 下载与安装
 
-前往 **[GitHub Releases 最新版本](https://github.com/YuChiHuaCheng/cat-cursor/releases/latest)** 下载对应安装包：
+前往 **[GitHub Releases 最新版本](https://github.com/YuChiHuaCheng/neko-cursor/releases/latest)** 下载对应安装包：
 
 ### macOS（Apple Silicon · macOS 14+）
 
@@ -74,12 +74,12 @@
 打开「终端（Terminal）」粘贴执行一行命令，自动下载官方 Release、校验签名、安装到 `/Applications` 并直接启动：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/YuChiHuaCheng/cat-cursor/main/install-mac.sh | bash
+curl -fsSL https://raw.githubusercontent.com/YuChiHuaCheng/neko-cursor/main/install-mac.sh | bash
 ```
 
 #### 方式二：Homebrew 安装（同样不弹窗）
 ```bash
-brew tap YuChiHuaCheng/cat-cursor https://github.com/YuChiHuaCheng/cat-cursor
+brew tap YuChiHuaCheng/neko-cursor https://github.com/YuChiHuaCheng/neko-cursor
 brew install --cask --no-quarantine cat-cursor
 ```
 
@@ -107,8 +107,8 @@ brew install --cask --no-quarantine cat-cursor
 下载安装完客户端后，安装配套 Skill `cat-cursor-customizer`，即可让 AI 看着你家猫咪的照片帮你零编译定制专属鼠标：
 
 ```bash
-git clone https://github.com/YuChiHuaCheng/cat-cursor.git
-cd cat-cursor
+git clone https://github.com/YuChiHuaCheng/neko-cursor.git
+cd neko-cursor
 bash install-skill.sh
 ```
 
