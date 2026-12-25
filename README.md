@@ -13,7 +13,7 @@
   <img alt="macOS 14+ Apple Silicon" src="https://img.shields.io/badge/macOS-14%2B%20(.dmg)-050505?style=flat-square&logo=apple&logoColor=E9B53A" />
   <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20(.exe)-050505?style=flat-square&logo=windows&logoColor=E9B53A" />
   <img alt="AI Customizer Skill" src="https://img.shields.io/badge/AI%20Skill-发照片定制自家猫-E9B53A?style=flat-square" />
-  <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-3FB950?style=flat-square" />
+  <img alt="License: Proprietary" src="https://img.shields.io/badge/License-All%20Rights%20Reserved-555555?style=flat-square" />
   <a href="https://github.com/YuChiHuaCheng/neko-cursor/releases/latest"><img alt="Download DMG & EXE" src="https://img.shields.io/badge/Download-v1.0.0%20DMG%20%2F%20EXE-58A6FF?style=flat-square" /></a>
   <a href="#sponsor"><img alt="请作者喝杯咖啡" src="https://img.shields.io/badge/%E8%AF%B7%E4%BD%9C%E8%80%85%E5%96%9D%E6%9D%AF%E5%92%96%E5%95%A1-Sponsor-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=FFDD00&labelColor=222222" /></a>
 </p>
@@ -147,11 +147,11 @@ zsh package_dmg.sh
 
 ---
 
-## 致谢与开源协议
+## 致谢与版权声明
 
-本项目基于 MIT 开源项目 [wxwxOk/cat-cursor](https://github.com/wxwxOk/cat-cursor) 二次开发，在其 3D 骨骼 SDF 贴纸渲染与 17 套动画引擎基础上新增了 **macOS 系统箭头隐藏替换**、**狸花加白内置毛色**、**跨平台 JSON 热重载自定义毛色引擎**、**Windows 单文件原生 `.exe`** 以及 **配套 AI 照片定制猫咪 Skill**。
+本项目基于 MIT 协议的 [wxwxOk/cat-cursor](https://github.com/wxwxOk/cat-cursor) 二次开发，在其 3D 骨骼 SDF 贴纸渲染与 17 套动画引擎基础上新增了 **全中文界面**、**macOS 系统箭头隐藏替换**、**3D 物理滚动毛线球光标**、**定时喵喵提醒**、**狸花加白内置毛色**、**跨平台 JSON 热重载自定义毛色引擎（含衔蝉/开脸/白手套/异瞳）**、**Windows 单文件原生 `.exe`** 以及 **配套 AI 照片定制猫咪 Skill**。
 
-本项目继续采用 [MIT License](LICENSE) 开源。
+本项目源码与成品为闭源私有项目，保留所有权利（见 [LICENSE](LICENSE)）；上游 MIT 协议声明保留于 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ---
 
@@ -159,7 +159,7 @@ zsh package_dmg.sh
 
 ## 请作者喝杯咖啡 ☕
 
-本项目完全免费、纯原生开源。如果这只桌面小猫鼠标和定制 Skill 让你的日常办公多了一点治愈感，欢迎点个 **Star** 支持，也可以扫码请我喝杯咖啡～
+如果这只桌面小猫鼠标和定制 Skill 让你的日常办公多了一点治愈感，欢迎扫码请我喝杯咖啡～
 
 <p align="center">
   <img src="assets/sponsor-wechat.jpg" alt="微信赞赏码" height="220" />
