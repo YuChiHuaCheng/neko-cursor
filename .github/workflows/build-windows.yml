@@ -1,0 +1,78 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional GitHub Release tag to attach the Windows .exe asset (e.g. v1.0.0)"
+        required: false
+        default: "v1.0.0"
+  push:
+    branches: [ main ]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/build-windows.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compile zero-dependency single-file CatCursor.exe (.NET 4.8 x64)
+        shell: pwsh
+        run: |
+          ./windows/build-windows.ps1
+          Get-Item ./windows/bin/CatCursor-v1.0.0-Windows-x64.exe
+
+      - name: Smoke-test --preview-custom JSON coat renderer
+        shell: pwsh
+        run: |
+          $sample = @'
+          {
+            "activeCustomId": "lihua-test",
+            "profiles": [
+              {
+                "id": "lihua-test",
+                "name": "狸花加白",
+                "furHex": "#A18D76",
+                "rimHex": "#524538",
+                "eyeHex": "#F5EDC8",
+                "lidHex": "#2E261E",
+                "pupilHex": "#18130E",
+                "stripeHex": "#3D3126",
+                "whiteMarkings": { "colorHex": "#FAF8F4", "belly": true, "chestBib": true, "muzzle": true, "socks": true, "sockHeight": 0.36 }
+              }
+            ]
+          }
+          '@
+          $sample | Set-Content -Encoding UTF8 ./test-coat.json
+          $proc = Start-Process -FilePath ./windows/bin/CatCursor-v1.0.0-Windows-x64.exe -ArgumentList "--preview-custom", "./test-coat.json", "./test-preview.png" -PassThru -Wait
+          if ($proc.ExitCode -ne 0) { throw "Preview CLI failed with exit code $($proc.ExitCode)" }
+          if (-not (Test-Path ./test-preview.png)) { throw "Preview PNG was not generated" }
+          Get-Item ./test-preview.png
+
+      - name: Upload Windows EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CatCursor-Windows-x64
+          path: windows/bin/CatCursor-v1.0.0-Windows-x64.exe
+
+      - name: Attach Windows EXE to GitHub Release (if tag exists)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.event.inputs.release_tag }}"
+          if ([string]::IsNullOrWhiteSpace($tag)) { $tag = "v1.0.0" }
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag ./windows/bin/CatCursor-v1.0.0-Windows-x64.exe --clobber
+            Write-Host "Uploaded Windows EXE to release $tag"
+          } else {
+            Write-Host "Release $tag not created yet; artifact uploaded for download."
+          }

@@ -1,0 +1,946 @@
+// CatCursor for Windows — Zero-dependency single-file native .NET 4.8 animated cat cursor
+// Shares the exact same `%APPDATA%\CatCursor\custom-coats.json` hot-reload schema as macOS CatCursor!
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+namespace CatCursorWin
+{
+    internal enum CatState
+    {
+        Idle, Walk, Run, Sit, LeftPaw, RightPaw, BothPaws, ScrollRoll, Purr, Dizzy, Stretch, Sleep, Meow
+    }
+
+    internal class WhiteMarkings
+    {
+        public string colorHex = "#FAF8F4";
+        public bool belly = true;
+        public double bellyScale = 1.0;
+        public bool chestBib = true;
+        public double chestScale = 1.0;
+        public bool muzzle = true;
+        public double muzzleScale = 1.0;
+        public bool noseBlaze = false;
+        public bool socks = true;
+        public double sockHeight = 0.36;
+    }
+
+    internal class PatchMarkings
+    {
+        public string earLeftHex;
+        public string earRightHex;
+        public string faceMaskHex;
+        public double faceMaskScale = 1.0;
+        public string tailTipHex;
+        public string saddleHex;
+        public string cheekPatchHex;
+        public string cheekPatchSide = "left";
+    }
+
+    internal class CustomCatProfile
+    {
+        public string id = "black";
+        public string name = "Black";
+        public string furHex = "#050505";
+        public string rimHex = "#414141";
+        public string eyeHex = "#EAB73C";
+        public string rightEyeHex;
+        public string lidHex = "#EAB73C";
+        public string pupilHex;
+        public string mouthHex = "#A32A38";
+        public string stickerHex = "#F6F6F3";
+        public double voicePitch = 1.0;
+        public string stripeHex;
+        public WhiteMarkings whiteMarkings;
+        public PatchMarkings patches;
+    }
+
+    internal class CustomCoatFileDoc
+    {
+        public string activeCustomId;
+        public List<CustomCatProfile> profiles = new List<CustomCatProfile>();
+    }
+
+    internal static class BuiltInCoats
+    {
+        public static readonly List<CustomCatProfile> All = new List<CustomCatProfile>
+        {
+            new CustomCatProfile { id = "black", name = "Black", furHex = "#050505", rimHex = "#414141", eyeHex = "#EAB73C", lidHex = "#EAB73C", pupilHex = null, mouthHex = "#A32A38", stickerHex = "#F6F6F3" },
+            new CustomCatProfile {
+                id = "lihuaWhite", name = "狸花加白", furHex = "#A18D76", rimHex = "#524538", eyeHex = "#F5EDC8", lidHex = "#2E261E", pupilHex = "#18130E",
+                stripeHex = "#3D3126", mouthHex = "#A64B58", stickerHex = "#F6F6F3",
+                whiteMarkings = new WhiteMarkings { colorHex = "#FAF8F4", belly = true, chestBib = true, muzzle = true, socks = true, sockHeight = 0.36 }
+            },
+            new CustomCatProfile { id = "orange", name = "Orange", furHex = "#EE8E35", rimHex = "#B4520F", eyeHex = "#FFF3D6", lidHex = "#4A1F06", pupilHex = "#1D0D04", stripeHex = "#C55F14", mouthHex = "#6B1420", stickerHex = "#F6F6F3" },
+            new CustomCatProfile {
+                id = "tuxedo", name = "Tuxedo", furHex = "#101116", rimHex = "#4D505C", eyeHex = "#EAB73C", lidHex = "#EAB73C", pupilHex = null, mouthHex = "#A32A38", stickerHex = "#F6F6F3",
+                whiteMarkings = new WhiteMarkings { colorHex = "#F6F6F3", belly = false, chestBib = true, muzzle = false, socks = true, sockHeight = 0.22 }
+            },
+            new CustomCatProfile { id = "white", name = "Snow", furHex = "#F7F5F0", rimHex = "#CBC7BE", eyeHex = "#285B8E", lidHex = "#3D3A35", pupilHex = "#162E47", mouthHex = "#B84A5A", stickerHex = "#DCDAD4" },
+            new CustomCatProfile { id = "gray", name = "Tabby", furHex = "#888D96", rimHex = "#5E636C", eyeHex = "#FAF6E6", lidHex = "#2A2D33", pupilHex = "#1B1E22", stripeHex = "#4E535E", mouthHex = "#8F2D3A", stickerHex = "#F6F6F3" }
+        };
+
+        public static Color ParseHex(string hex, Color fallback)
+        {
+            if (string.IsNullOrWhiteSpace(hex)) return fallback;
+            string s = hex.Trim().TrimStart('#');
+            if (s.Length != 6) return fallback;
+            int rgb;
+            if (!int.TryParse(s, System.Globalization.NumberStyles.HexNumber, null, out rgb)) return fallback;
+            return Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+        }
+
+        public static string CustomConfigPath()
+        {
+            string env = Environment.GetEnvironmentVariable("CATCURSOR_CUSTOM_COATS");
+            if (!string.IsNullOrEmpty(env)) return env;
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            return Path.Combine(appData, "CatCursor", "custom-coats.json");
+        }
+
+        public static CustomCoatFileDoc LoadCustomDoc(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return new CustomCoatFileDoc();
+            try
+            {
+                string json = File.ReadAllText(path);
+                var ser = new JavaScriptSerializer();
+                var doc = ser.Deserialize<CustomCoatFileDoc>(json);
+                if (doc != null && doc.profiles != null && doc.profiles.Count > 0) return doc;
+                var single = ser.Deserialize<CustomCatProfile>(json);
+                if (single != null && !string.IsNullOrEmpty(single.furHex))
+                {
+                    return new CustomCoatFileDoc { activeCustomId = single.id, profiles = new List<CustomCatProfile> { single } };
+                }
+            }
+            catch { }
+            return new CustomCoatFileDoc();
+        }
+    }
+
+    internal static class CatPainter
+    {
+        public static void DrawCat(Graphics g, float cx, float cy, float scale, CustomCatProfile coat, CatState state, float t, float yaw, float gaitPhase, float rollAngle, bool showDot)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+            Color fur = BuiltInCoats.ParseHex(coat.furHex, Color.FromArgb(5, 5, 5));
+            Color rim = BuiltInCoats.ParseHex(coat.rimHex, Color.FromArgb(65, 65, 65));
+            Color eyeL = BuiltInCoats.ParseHex(coat.eyeHex, Color.FromArgb(234, 183, 60));
+            Color eyeR = string.IsNullOrEmpty(coat.rightEyeHex) ? eyeL : BuiltInCoats.ParseHex(coat.rightEyeHex, eyeL);
+            Color lid = BuiltInCoats.ParseHex(coat.lidHex, eyeL);
+            Color? pupil = string.IsNullOrEmpty(coat.pupilHex) ? (Color?)null : BuiltInCoats.ParseHex(coat.pupilHex, Color.FromArgb(20, 16, 12));
+            Color? stripe = string.IsNullOrEmpty(coat.stripeHex) ? (Color?)null : BuiltInCoats.ParseHex(coat.stripeHex, Color.FromArgb(61, 49, 38));
+            Color mouthCol = BuiltInCoats.ParseHex(coat.mouthHex, Color.FromArgb(163, 42, 56));
+            Color sticker = BuiltInCoats.ParseHex(coat.stickerHex, Color.FromArgb(246, 246, 243));
+
+            float facingX = (float)Math.Sin(yaw); // +right, -left
+            float facingZ = (float)Math.Cos(yaw); // +toward viewer, -away
+            float dirSign = facingX >= 0 ? 1f : -1f;
+
+            float bob = 0f;
+            float bodySquashY = 1f;
+            float bodyStretchX = 1f;
+            float headOffX = facingX * 6.5f;
+            float headOffY = -12f;
+            float tiltDeg = 0f;
+            bool sleeping = (state == CatState.Sleep);
+            bool happy = (state == CatState.Purr);
+            bool dizzy = (state == CatState.Dizzy);
+            bool rolling = (state == CatState.ScrollRoll);
+            bool stretching = (state == CatState.Stretch);
+            bool meowing = (state == CatState.Meow);
+            bool pawHit = (state == CatState.LeftPaw || state == CatState.RightPaw || state == CatState.BothPaws);
+
+            if (state == CatState.Walk) bob = -(float)Math.Abs(Math.Sin(gaitPhase)) * 3.0f;
+            else if (state == CatState.Run) { bob = -(float)Math.Abs(Math.Sin(gaitPhase)) * 5.2f; bodyStretchX = 1.12f; bodySquashY = 0.92f; }
+            else if (sleeping) { bodySquashY = 0.72f + (float)Math.Sin(t * 2.2) * 0.03f; bodyStretchX = 1.15f; headOffY = -2.5f; headOffX = dirSign * 5f; }
+            else if (stretching) { bodyStretchX = 1.24f; bodySquashY = 0.85f; headOffY = -4f; headOffX = dirSign * 13f; }
+            else if (rolling) { tiltDeg = rollAngle * 57.3f; bodySquashY = 0.92f; bodyStretchX = 0.96f; headOffY = -5f; }
+            else if (dizzy) { tiltDeg = 180f + (float)Math.Sin(t * 7f) * 8f; bob = 6f; }
+            else if (happy) { tiltDeg = (float)Math.Sin(t * 10f) * 9f; bob = -(float)Math.Abs(Math.Sin(t * 8f)) * 2.5f; }
+
+            GraphicsState saved = g.Save();
+            g.TranslateTransform(cx, cy);
+            g.ScaleTransform(scale, scale);
+
+            // 1. Soft ground shadow
+            using (var shBrush = new SolidBrush(Color.FromArgb(36, 0, 0, 0)))
+            {
+                float shW = (sleeping || stretching) ? 46f : 38f;
+                g.FillEllipse(shBrush, -shW * 0.5f + 2f, 12f, shW, 13f);
+            }
+
+            // Target dot at click point
+            if (showDot)
+            {
+                using (var dotFill = new SolidBrush(Color.FromArgb(245, 5, 5, 5)))
+                using (var dotPen = new Pen(Color.White, 2.2f))
+                {
+                    g.FillEllipse(dotFill, -24f, 10f, 9f, 9f);
+                    g.DrawEllipse(dotPen, -24f, 10f, 9f, 9f);
+                }
+            }
+
+            g.TranslateTransform(0, bob);
+            g.RotateTransform(tiltDeg);
+
+            // Build unified silhouette path (body + head + ears + legs + tail) for crisp die-cut sticker outline!
+            using (var silPath = BuildCatSilhouette(facingX, facingZ, dirSign, bodyStretchX, bodySquashY, headOffX, headOffY, state, t, gaitPhase, sleeping, stretching, pawHit))
+            {
+                // 2. Die-cut white sticker border
+                using (var stickerPen = new Pen(sticker, 7.2f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+                {
+                    g.DrawPath(stickerPen, silPath);
+                }
+
+                // 3. Base fur fill
+                using (var furBrush = new SolidBrush(fur))
+                {
+                    g.FillPath(furBrush, silPath);
+                }
+
+                // 4. Clipped coat markings (stripes, custom patches, white markings)
+                GraphicsState clipState = g.Save();
+                g.SetClip(silPath);
+
+                if (stripe.HasValue)
+                {
+                    using (var stPen = new Pen(stripe.Value, 2.7f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    {
+                        // Back tabby stripes
+                        for (int i = -1; i <= 2; i++)
+                        {
+                            float sx = -dirSign * (2f + i * 5.2f);
+                            g.DrawArc(stPen, sx - 6f, -6f, 12f, 20f, 200, 140);
+                        }
+                        // Forehead M stripes
+                        if (facingZ > -0.25f)
+                        {
+                            for (int m = -1; m <= 1; m++)
+                            {
+                                float mx = headOffX + m * 3.8f;
+                                g.DrawLine(stPen, mx, headOffY - 12f, mx + m * 0.6f, headOffY - 6.5f);
+                            }
+                        }
+                    }
+                }
+
+                if (coat.patches != null)
+                {
+                    var p = coat.patches;
+                    if (!string.IsNullOrEmpty(p.saddleHex))
+                    {
+                        using (var b = new SolidBrush(BuiltInCoats.ParseHex(p.saddleHex, fur)))
+                            g.FillEllipse(b, -dirSign * 14f - 8f, -5f, 26f, 18f);
+                    }
+                    if (!string.IsNullOrEmpty(p.faceMaskHex) && facingZ > -0.2f)
+                    {
+                        using (var b = new SolidBrush(BuiltInCoats.ParseHex(p.faceMaskHex, fur)))
+                        {
+                            float ms = (float)Math.Max(0.4, Math.Min(1.5, p.faceMaskScale));
+                            g.FillEllipse(b, headOffX - 10f * ms, headOffY - 8f * ms, 20f * ms, 16f * ms);
+                        }
+                    }
+                    if (!string.IsNullOrEmpty(p.cheekPatchHex))
+                    {
+                        using (var b = new SolidBrush(BuiltInCoats.ParseHex(p.cheekPatchHex, fur)))
+                        {
+                            float cs = p.cheekPatchSide == "right" ? 1f : -1f;
+                            g.FillEllipse(b, headOffX + cs * 7f - 8f, headOffY - 9f, 16f, 16f);
+                        }
+                    }
+                    if (!string.IsNullOrEmpty(p.earLeftHex))
+                    {
+                        using (var b = new SolidBrush(BuiltInCoats.ParseHex(p.earLeftHex, fur)))
+                            g.FillEllipse(b, headOffX - 15f, headOffY - 26f, 14f, 16f);
+                    }
+                    if (!string.IsNullOrEmpty(p.earRightHex))
+                    {
+                        using (var b = new SolidBrush(BuiltInCoats.ParseHex(p.earRightHex, fur)))
+                            g.FillEllipse(b, headOffX + 1f, headOffY - 26f, 14f, 16f);
+                    }
+                }
+
+                if (coat.whiteMarkings != null)
+                {
+                    var wm = coat.whiteMarkings;
+                    using (var wb = new SolidBrush(BuiltInCoats.ParseHex(wm.colorHex, Color.White)))
+                    {
+                        if (wm.belly)
+                        {
+                            float bs = (float)Math.Max(0.3, Math.Min(1.8, wm.bellyScale));
+                            g.FillEllipse(wb, -10f * bs, 4f, 20f * bs, 12f * bs);
+                        }
+                        if (wm.chestBib && facingZ > -0.2f)
+                        {
+                            float cs = (float)Math.Max(0.3, Math.Min(1.8, wm.chestScale));
+                            g.FillEllipse(wb, headOffX - 8.5f * cs, -3f, 17f * cs, 19f * cs);
+                        }
+                        if (wm.muzzle && facingZ > -0.15f)
+                        {
+                            float ms = (float)Math.Max(0.3, Math.Min(1.8, wm.muzzleScale));
+                            g.FillEllipse(wb, headOffX - 7.5f * ms, headOffY + 1.5f, 15f * ms, 10f * ms);
+                        }
+                        if (wm.noseBlaze && facingZ > -0.15f)
+                        {
+                            PointF[] tri = new[] {
+                                new PointF(headOffX, headOffY - 7.5f),
+                                new PointF(headOffX - 6.5f, headOffY + 5.5f),
+                                new PointF(headOffX + 6.5f, headOffY + 5.5f)
+                            };
+                            g.FillPolygon(wb, tri);
+                        }
+                        if (wm.socks && !sleeping)
+                        {
+                            float sh = (float)(6.5 + Math.Max(0.12, Math.Min(0.75, wm.sockHeight)) * 10.0);
+                            g.FillEllipse(wb, -13f, 18f - sh, 9.5f, sh);
+                            g.FillEllipse(wb, 3.5f, 18f - sh, 9.5f, sh);
+                        }
+                    }
+                }
+
+                g.Restore(clipState);
+
+                // Subtle rim definition line
+                using (var rimPen = new Pen(Color.FromArgb(110, rim), 1.3f))
+                {
+                    g.DrawPath(rimPen, silPath);
+                }
+            }
+
+            // 5. Expressive eyes & mouth (when facing roughly forward)
+            if (facingZ > -0.22f)
+            {
+                float eyeShiftX = facingX * 3.0f;
+                float eyeY = headOffY - 1.0f;
+                float sep = 6.2f;
+                DrawSingleEye(g, headOffX - sep + eyeShiftX, eyeY, eyeL, lid, pupil, sleeping, happy, dizzy, pawHit, t, -1f);
+                DrawSingleEye(g, headOffX + sep + eyeShiftX, eyeY, eyeR, lid, pupil, sleeping, happy, dizzy, pawHit, t, 1f);
+
+                if (meowing)
+                {
+                    using (var mb = new SolidBrush(mouthCol))
+                    using (var tb = new SolidBrush(Color.FromArgb(245, 130, 145)))
+                    {
+                        g.FillEllipse(mb, headOffX + eyeShiftX - 3.6f, eyeY + 5.2f, 7.2f, 6.4f);
+                        g.FillEllipse(tb, headOffX + eyeShiftX - 2.2f, eyeY + 8.0f, 4.4f, 3.2f);
+                        g.FillPolygon(Brushes.White, new[] {
+                            new PointF(headOffX + eyeShiftX - 2.4f, eyeY + 5.5f),
+                            new PointF(headOffX + eyeShiftX - 1.2f, eyeY + 5.5f),
+                            new PointF(headOffX + eyeShiftX - 1.8f, eyeY + 7.6f)
+                        });
+                    }
+                }
+            }
+
+            // 6. Comic FX (impact lines, sleep zZz, purr hearts, dizzy stars, MEOW bubble!)
+            g.RotateTransform(-tiltDeg);
+            if (pawHit)
+            {
+                using (var impPen = new Pen(Color.FromArgb(225, 20, 20, 24), 2.0f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                {
+                    float[] angs = { 155f, 122f, 90f, 58f, 25f };
+                    foreach (float deg in angs)
+                    {
+                        double r = deg * Math.PI / 180.0;
+                        float x0 = -16f + (float)Math.Cos(r) * 7f;
+                        float y0 = 15f + (float)Math.Sin(r) * 7f;
+                        float x1 = -16f + (float)Math.Cos(r) * 14f;
+                        float y1 = 15f + (float)Math.Sin(r) * 14f;
+                        g.DrawLine(impPen, x0, y0, x1, y1);
+                    }
+                }
+            }
+            if (sleeping)
+            {
+                using (var f1 = new Font("Segoe UI", 8.5f, FontStyle.Bold | FontStyle.Italic))
+                using (var f2 = new Font("Segoe UI", 11.5f, FontStyle.Bold | FontStyle.Italic))
+                using (var zb = new SolidBrush(Color.FromArgb(200, 35, 35, 42)))
+                {
+                    float drift = (float)Math.Sin(t * 2.5) * 2.5f;
+                    g.DrawString("z", f1, zb, 8f + drift, -24f);
+                    g.DrawString("Z", f2, zb, 15f - drift, -36f);
+                }
+            }
+            if (happy)
+            {
+                using (var hb = new SolidBrush(Color.FromArgb(235, 234, 183, 60)))
+                {
+                    float fy = -34f - (float)((t * 14f) % 10f);
+                    g.FillEllipse(hb, -14f, fy, 6.5f, 6.5f);
+                    g.FillEllipse(hb, -10.5f, fy, 6.5f, 6.5f);
+                    g.FillPolygon(hb, new[] { new PointF(-14f, fy + 4f), new PointF(-4f, fy + 4f), new PointF(-9f, fy + 10f) });
+                    g.FillEllipse(hb, 12f, fy + 4f, 6f, 6f);
+                    g.FillEllipse(hb, 15f, fy + 4f, 6f, 6f);
+                    g.FillPolygon(hb, new[] { new PointF(12f, fy + 7.5f), new PointF(21f, fy + 7.5f), new PointF(16.5f, fy + 13f) });
+                }
+            }
+            if (dizzy)
+            {
+                using (var sb = new SolidBrush(Color.FromArgb(245, 238, 188, 52)))
+                {
+                    for (int k = 0; k < 3; k++)
+                    {
+                        double a = t * 5.0 + k * Math.PI * 2.0 / 3.0;
+                        float sx = (float)Math.Cos(a) * 18f;
+                        float sy = -22f + (float)Math.Sin(a) * 6f;
+                        g.FillEllipse(sb, sx - 3.5f, sy - 3.5f, 7f, 7f);
+                    }
+                }
+            }
+            if (meowing)
+            {
+                using (var bb = new SolidBrush(Color.White))
+                using (var bp = new Pen(Color.FromArgb(230, 15, 15, 18), 1.8f))
+                using (var mf = new Font("Segoe UI", 8.5f, FontStyle.Bold))
+                {
+                    var rect = new RectangleF(-26f, -52f, 48f, 19f);
+                    g.FillEllipse(bb, rect);
+                    g.DrawEllipse(bp, rect);
+                    g.DrawString("MEOW!", mf, Brushes.Black, -21f, -49.5f);
+                }
+            }
+
+            g.Restore(saved);
+        }
+
+        private static GraphicsPath BuildCatSilhouette(
+            float facingX, float facingZ, float dirSign,
+            float sx, float sy, float headX, float headY,
+            CatState state, float t, float gaitPhase,
+            bool sleeping, bool stretching, bool pawHit)
+        {
+            var path = new GraphicsPath();
+            path.FillMode = FillMode.Winding;
+
+            // Body torso
+            float bw = 30f * sx;
+            float bh = 25f * sy;
+            path.AddEllipse(-bw * 0.5f, -bh * 0.35f, bw, bh);
+
+            // Legs (hidden neatly when sleeping)
+            if (!sleeping)
+            {
+                float swing = (state == CatState.Walk || state == CatState.Run) ? (float)Math.Sin(gaitPhase) * 5.5f : 0f;
+                float flY = (state == CatState.LeftPaw || state == CatState.BothPaws) ? 10f : 15f;
+                float frY = (state == CatState.RightPaw || state == CatState.BothPaws) ? 10f : 15f;
+                float flX = (state == CatState.LeftPaw || state == CatState.BothPaws) ? -14f : (-11f + swing);
+                float frX = (state == CatState.RightPaw || state == CatState.BothPaws) ? 5f : (2f - swing);
+                if (stretching) { flX = dirSign * 14f - 6f; flY = 12f; }
+
+                path.AddEllipse(flX, flY - 6f, 9.5f, 11f);
+                path.AddEllipse(frX, frY - 6f, 9.5f, 11f);
+                path.AddEllipse(-13f - swing * 0.7f, 6f, 9.5f, 11f);
+                path.AddEllipse(4f + swing * 0.7f, 6f, 9.5f, 11f);
+            }
+
+            // Upright curved whip tail (smoothed circles along Bezier arc)
+            float tailBaseX = -dirSign * (sleeping ? 14f : 12f);
+            float tailBaseY = sleeping ? 6f : 1f;
+            float tailSway = (float)Math.Sin(t * 2.8) * 3.5f;
+            for (int i = 0; i <= 8; i++)
+            {
+                float u = i / 8f;
+                float tx = tailBaseX - dirSign * (u * (sleeping ? 12f : 10f)) + (float)Math.Sin(u * 2.2) * tailSway;
+                float ty = sleeping
+                    ? (tailBaseY + (float)Math.Sin(u * Math.PI) * 3f - u * 4f)
+                    : (tailBaseY - u * 24f - (float)Math.Sin(u * Math.PI) * 2.5f);
+                float r = 3.8f - u * 1.3f;
+                path.AddEllipse(tx - r, ty - r, r * 2, r * 2);
+            }
+
+            // Chubby kitten head
+            path.AddEllipse(headX - 15f, headY - 13f, 30f, 25f);
+
+            // Pointy-yet-soft kitten ears
+            path.AddPolygon(new[] {
+                new PointF(headX - 13.5f, headY - 4f),
+                new PointF(headX - 11.5f, headY - 22.5f),
+                new PointF(headX - 2.5f, headY - 10.5f)
+            });
+            path.AddPolygon(new[] {
+                new PointF(headX + 13.5f, headY - 4f),
+                new PointF(headX + 11.5f, headY - 22.5f),
+                new PointF(headX + 2.5f, headY - 10.5f)
+            });
+
+            return path;
+        }
+
+        private static void DrawSingleEye(Graphics g, float x, float y, Color iris, Color lid, Color? pupil, bool sleeping, bool happy, bool dizzy, bool squint, float t, float side)
+        {
+            if (sleeping)
+            {
+                using (var p = new Pen(lid, 2.0f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    g.DrawArc(p, x - 3.6f, y - 2.5f, 7.2f, 5.0f, 15, 150);
+                return;
+            }
+            if (happy)
+            {
+                using (var p = new Pen(lid, 2.1f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    g.DrawArc(p, x - 3.6f, y - 2.0f, 7.2f, 5.2f, 195, 150);
+                return;
+            }
+            if (dizzy)
+            {
+                using (var p = new Pen(lid, 1.5f))
+                {
+                    float a = (t * 360f * side) % 360f;
+                    g.DrawArc(p, x - 3.5f, y - 3.5f, 7f, 7f, a, 270);
+                    g.DrawArc(p, x - 1.8f, y - 1.8f, 3.6f, 3.6f, a + 120, 240);
+                }
+                return;
+            }
+
+            float ry = squint ? 3.0f : 4.2f;
+            float rx = 4.2f;
+            if (pupil.HasValue)
+            {
+                using (var ib = new SolidBrush(iris))
+                using (var pb = new SolidBrush(pupil.Value))
+                {
+                    g.FillEllipse(ib, x - rx, y - ry, rx * 2, ry * 2);
+                    g.FillEllipse(pb, x - rx * 0.68f, y - ry * 0.68f, rx * 1.36f, ry * 1.36f);
+                }
+            }
+            else
+            {
+                // Iconic Midnight hollow golden ring eye!
+                using (var ring = new Pen(iris, 1.75f))
+                    g.DrawEllipse(ring, x - rx + 0.5f, y - ry + 0.5f, (rx - 0.5f) * 2, (ry - 0.5f) * 2);
+            }
+        }
+
+        public static void RenderCustomPreviewSheet(string jsonPath, string outPath)
+        {
+            var doc = BuiltInCoats.LoadCustomDoc(jsonPath);
+            CustomCatProfile coat = null;
+            if (!string.IsNullOrEmpty(doc.activeCustomId))
+                coat = doc.profiles.Find(p => p.id == doc.activeCustomId);
+            if (coat == null && doc.profiles.Count > 0) coat = doc.profiles[0];
+            if (coat == null) coat = BuiltInCoats.All[0];
+
+            int cell = 240;
+            using (var bmp = new Bitmap(cell * 3, cell * 2, PixelFormat.Format32bppArgb))
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.FromArgb(234, 234, 234));
+                var poses = new Tuple<CatState, float>[] {
+                    Tuple.Create(CatState.Sit, -0.55f),
+                    Tuple.Create(CatState.Walk, -0.9f),
+                    Tuple.Create(CatState.LeftPaw, -0.55f),
+                    Tuple.Create(CatState.Sleep, -0.55f),
+                    Tuple.Create(CatState.Stretch, -0.8f),
+                    Tuple.Create(CatState.Meow, -0.45f)
+                };
+                for (int i = 0; i < poses.Length; i++)
+                {
+                    int col = i % 3, row = i / 3;
+                    using (var cardB = new SolidBrush(Color.FromArgb(246, 246, 243)))
+                        g.FillRectangle(cardB, col * cell + 12, row * cell + 12, cell - 24, cell - 24);
+                    DrawCat(g, col * cell + cell * 0.5f, row * cell + cell * 0.56f, 2.3f, coat, poses[i].Item1, 0.8f, poses[i].Item2, 1.2f, 0f, false);
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath)));
+                bmp.Save(outPath, ImageFormat.Png);
+            }
+        }
+    }
+
+    internal class CatOverlayForm : Form
+    {
+        private const int WS_EX_LAYERED = 0x80000;
+        private const int WS_EX_TRANSPARENT = 0x20;
+        private const int WS_EX_TOPMOST = 0x8;
+        private const int WS_EX_TOOLWINDOW = 0x80;
+        private const int WS_EX_NOACTIVATE = 0x08000000;
+
+        private const int WH_MOUSE_LL = 14;
+        private const int WM_LBUTTONDOWN = 0x0201;
+        private const int WM_RBUTTONDOWN = 0x0204;
+        private const int WM_MBUTTONDOWN = 0x0207;
+        private const int WM_MOUSEWHEEL = 0x020A;
+
+        [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X, Y; }
+        [StructLayout(LayoutKind.Sequential)] private struct SIZE { public int cx, cy; }
+        [StructLayout(LayoutKind.Sequential, Pack = 1)] private struct BLENDFUNCTION { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
+        [StructLayout(LayoutKind.Sequential)] private struct MSLLHOOKSTRUCT { public POINT pt; public uint mouseData, flags, time; public IntPtr dwExtraInfo; }
+
+        private delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")] private static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT pptDst, ref SIZE psize, IntPtr hdcSrc, ref POINT pptSrc, int crKey, ref BLENDFUNCTION pblend, int dwFlags);
+        [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hWnd);
+        [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+        [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr hDC);
+        [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr hdc);
+        [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
+        [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr hObject);
+        [DllImport("user32.dll")] private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelMouseProc lpfn, IntPtr hMod, uint dwThreadId);
+        [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(IntPtr hhk);
+        [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+        [DllImport("kernel32.dll")] private static extern IntPtr GetModuleHandle(string lpModuleName);
+
+        private readonly Timer _timer = new Timer { Interval = 16 };
+        private readonly NotifyIcon _tray = new NotifyIcon();
+        private readonly ContextMenuStrip _menu = new ContextMenuStrip();
+        private IntPtr _mouseHook = IntPtr.Zero;
+        private LowLevelMouseProc _hookProc;
+
+        private CustomCatProfile _activeCoat = BuiltInCoats.All[0];
+        private List<CustomCatProfile> _customCoats = new List<CustomCatProfile>();
+        private DateTime _lastCustomMTime = DateTime.MinValue;
+        private int _pollCounter = 0;
+
+        private bool _enabled = true;
+        private bool _showDot = true;
+        private float _scale = 1.25f;
+
+        private float _catX, _catY;
+        private float _yaw = -0.55f;
+        private float _gaitPhase = 0f;
+        private float _rollAngle = 0f;
+        private float _rollVel = 0f;
+        private float _time = 0f;
+        private float _idleSec = 0f;
+        private float _stateTimer = 0f;
+        private float _stateDuration = 0f;
+        private CatState _state = CatState.Sit;
+
+        private Point _lastMouse;
+        private int _lastDirX = 0;
+        private readonly List<double> _shakeFlips = new List<double>();
+        private double _shakePeakSpeed = 0;
+
+        public CatOverlayForm()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            TopMost = true;
+            Width = 180;
+            Height = 180;
+
+            var p = Cursor.Position;
+            _catX = p.X + 20;
+            _catY = p.Y + 20;
+            _lastMouse = p;
+
+            LoadCustomCoats(true);
+            SetupTray();
+            InstallMouseHook();
+
+            _timer.Tick += (s, e) => TickFrame();
+            _timer.Start();
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+                return cp;
+            }
+        }
+
+        private void SetupTray()
+        {
+            using (var iconBmp = new Bitmap(32, 32, PixelFormat.Format32bppArgb))
+            using (var g = Graphics.FromImage(iconBmp))
+            {
+                CatPainter.DrawCat(g, 16, 18, 0.42f, BuiltInCoats.All[0], CatState.Sit, 0f, -0.4f, 0f, 0f, false);
+                _tray.Icon = Icon.FromHandle(iconBmp.GetHicon());
+            }
+            _tray.Text = "CatCursor - 桌面猫咪光标";
+            _tray.ContextMenuStrip = _menu;
+            _tray.Visible = true;
+            RebuildTrayMenu();
+        }
+
+        private void RebuildTrayMenu()
+        {
+            _menu.Items.Clear();
+
+            var toggleItem = new ToolStripMenuItem(_enabled ? "暂停小猫 (Pause)" : "唤醒小猫 (Resume)");
+            toggleItem.Click += (s, e) => { _enabled = !_enabled; Visible = _enabled; RebuildTrayMenu(); };
+            _menu.Items.Add(toggleItem);
+            _menu.Items.Add(new ToolStripSeparator());
+
+            var coatsMenu = new ToolStripMenuItem("选择毛色 (Coat)");
+            foreach (var c in BuiltInCoats.All)
+            {
+                var coat = c;
+                var mi = new ToolStripMenuItem(coat.name) { Checked = (_activeCoat.id == coat.id) };
+                mi.Click += (s, e) => { _activeCoat = coat; RebuildTrayMenu(); };
+                coatsMenu.DropDownItems.Add(mi);
+            }
+            if (_customCoats.Count > 0)
+            {
+                coatsMenu.DropDownItems.Add(new ToolStripSeparator());
+                foreach (var c in _customCoats)
+                {
+                    var coat = c;
+                    var mi = new ToolStripMenuItem("★ " + coat.name) { Checked = (_activeCoat.id == coat.id) };
+                    mi.Click += (s, e) => { _activeCoat = coat; RebuildTrayMenu(); };
+                    coatsMenu.DropDownItems.Add(mi);
+                }
+            }
+            _menu.Items.Add(coatsMenu);
+
+            var sizeMenu = new ToolStripMenuItem("体型大小 (Size)");
+            foreach (var pair in new[] { Tuple.Create("小巧 (85%)", 1.0f), Tuple.Create("标准 (100%)", 1.25f), Tuple.Create("大只 (130%)", 1.6f) })
+            {
+                var p = pair;
+                var mi = new ToolStripMenuItem(p.Item1) { Checked = Math.Abs(_scale - p.Item2) < 0.05f };
+                mi.Click += (s, e) => { _scale = p.Item2; RebuildTrayMenu(); };
+                sizeMenu.DropDownItems.Add(mi);
+            }
+            _menu.Items.Add(sizeMenu);
+
+            var dotItem = new ToolStripMenuItem("显示精准黑圆点 (Target Dot)") { Checked = _showDot };
+            dotItem.Click += (s, e) => { _showDot = !_showDot; RebuildTrayMenu(); };
+            _menu.Items.Add(dotItem);
+
+            var folderItem = new ToolStripMenuItem("打开自定义毛色目录 (custom-coats.json)");
+            folderItem.Click += (s, e) =>
+            {
+                string dir = Path.GetDirectoryName(BuiltInCoats.CustomConfigPath());
+                Directory.CreateDirectory(dir);
+                Process.Start("explorer.exe", dir);
+            };
+            _menu.Items.Add(folderItem);
+
+            _menu.Items.Add(new ToolStripSeparator());
+            var quitItem = new ToolStripMenuItem("退出 CatCursor");
+            quitItem.Click += (s, e) => { _tray.Visible = false; Application.Exit(); };
+            _menu.Items.Add(quitItem);
+        }
+
+        private void LoadCustomCoats(bool syncActive)
+        {
+            string path = BuiltInCoats.CustomConfigPath();
+            if (!File.Exists(path)) return;
+            var mtime = File.GetLastWriteTimeUtc(path);
+            if (!syncActive && mtime == _lastCustomMTime) return;
+            _lastCustomMTime = mtime;
+
+            var doc = BuiltInCoats.LoadCustomDoc(path);
+            _customCoats = doc.profiles ?? new List<CustomCatProfile>();
+            if (!string.IsNullOrEmpty(doc.activeCustomId))
+            {
+                var found = _customCoats.Find(c => c.id == doc.activeCustomId);
+                if (found != null) _activeCoat = found;
+            }
+            if (_menu.Items.Count > 0) RebuildTrayMenu();
+        }
+
+        private void InstallMouseHook()
+        {
+            _hookProc = HookCallback;
+            using (var proc = Process.GetCurrentProcess())
+            using (var mod = proc.MainModule)
+            {
+                _mouseHook = SetWindowsHookEx(WH_MOUSE_LL, _hookProc, GetModuleHandle(mod.ModuleName), 0);
+            }
+        }
+
+        private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            if (nCode >= 0 && _enabled)
+            {
+                int msg = wParam.ToInt32();
+                if (msg == WM_LBUTTONDOWN) TriggerState(CatState.LeftPaw, 0.34f);
+                else if (msg == WM_RBUTTONDOWN) TriggerState(CatState.RightPaw, 0.34f);
+                else if (msg == WM_MBUTTONDOWN) TriggerState(CatState.BothPaws, 0.45f);
+                else if (msg == WM_MOUSEWHEEL)
+                {
+                    var hs = (MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(MSLLHOOKSTRUCT));
+                    short delta = (short)((hs.mouseData >> 16) & 0xffff);
+                    _rollVel = Math.Max(-18f, Math.Min(18f, _rollVel + (delta > 0 ? 10f : -10f)));
+                    TriggerState(CatState.ScrollRoll, 0.55f);
+                }
+            }
+            return CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+        }
+
+        private void TriggerState(CatState st, float duration)
+        {
+            _state = st;
+            _stateTimer = 0f;
+            _stateDuration = duration;
+            _idleSec = 0f;
+        }
+
+        private void TickFrame()
+        {
+            if (!_enabled) return;
+
+            float dt = 0.016f;
+            _time += dt;
+            _stateTimer += dt;
+
+            if (++_pollCounter >= 40)
+            {
+                _pollCounter = 0;
+                LoadCustomCoats(false);
+            }
+
+            Point mouse = Cursor.Position;
+            float mdx = mouse.X - _lastMouse.X;
+            float mdy = mouse.Y - _lastMouse.Y;
+            float mDist = (float)Math.Sqrt(mdx * mdx + mdy * mdy);
+            _lastMouse = mouse;
+
+            if (mDist > 2f)
+            {
+                _idleSec = 0f;
+                if (Math.Abs(mdx) > 4f)
+                {
+                    int dir = mdx > 0 ? 1 : -1;
+                    if (_lastDirX != 0 && dir != _lastDirX)
+                    {
+                        _shakeFlips.Add(_time);
+                        _shakePeakSpeed = Math.Max(_shakePeakSpeed, mDist / dt);
+                    }
+                    _lastDirX = dir;
+                }
+            }
+            else
+            {
+                _idleSec += dt;
+            }
+
+            _shakeFlips.RemoveAll(ts => _time - ts > 0.65);
+            if (_shakeFlips.Count == 0) _shakePeakSpeed = 0;
+
+            if (_shakeFlips.Count >= 5 && _state != CatState.Dizzy)
+            {
+                bool hard = _shakePeakSpeed > 1800;
+                _shakeFlips.Clear();
+                TriggerState(hard ? CatState.Dizzy : CatState.Purr, hard ? 2.0f : 1.5f);
+            }
+            else if (_shakeFlips.Count >= 3 && _shakePeakSpeed <= 1800 && _state != CatState.Purr && _state != CatState.Dizzy)
+            {
+                _shakeFlips.Clear();
+                TriggerState(CatState.Purr, 1.5f);
+            }
+
+            float targetX = mouse.X + 20f * _scale;
+            float targetY = mouse.Y + 14f * _scale;
+            float dx = targetX - _catX;
+            float dy = targetY - _catY;
+            float dist = (float)Math.Sqrt(dx * dx + dy * dy);
+
+            if (_state == CatState.Sleep && (mDist > 4f || dist > 16f))
+            {
+                TriggerState(CatState.Stretch, 0.9f);
+            }
+
+            if (_state != CatState.Dizzy && dist > 1.0f)
+            {
+                float rate = dist > 160f ? 15f : 11f;
+                float f = 1f - (float)Math.Exp(-rate * dt);
+                _catX += dx * f;
+                _catY += dy * f;
+                if (dist > 5f)
+                {
+                    float wantYaw = (float)Math.Atan2(dx, dy);
+                    float diff = wantYaw - _yaw;
+                    while (diff > Math.PI) diff -= (float)(2 * Math.PI);
+                    while (diff < -Math.PI) diff += (float)(2 * Math.PI);
+                    _yaw += diff * Math.Min(1f, dt * 14f);
+                }
+            }
+
+            if (_state == CatState.ScrollRoll)
+            {
+                _rollAngle += _rollVel * dt;
+                _rollVel *= (float)Math.Exp(-4.2 * dt);
+                if (_stateTimer >= _stateDuration && Math.Abs(_rollVel) < 1f) { _state = CatState.Sit; _rollAngle = 0f; }
+            }
+            else if (_state == CatState.LeftPaw || _state == CatState.RightPaw || _state == CatState.BothPaws ||
+                     _state == CatState.Purr || _state == CatState.Dizzy || _state == CatState.Stretch || _state == CatState.Meow)
+            {
+                if (_stateTimer >= _stateDuration) _state = CatState.Sit;
+            }
+            else if (_state != CatState.Sleep)
+            {
+                if (dist > 36f) { _state = CatState.Run; _gaitPhase += dt * 18f; }
+                else if (dist > 5f) { _state = CatState.Walk; _gaitPhase += dt * 12f; }
+                else
+                {
+                    _state = CatState.Sit;
+                    if (_idleSec >= 8.0f) TriggerState(CatState.Sleep, 999f);
+                }
+            }
+
+            RenderLayeredFrame();
+        }
+
+        private void RenderLayeredFrame()
+        {
+            int side = (int)Math.Ceiling(160 * _scale);
+            using (var bmp = new Bitmap(side, side, PixelFormat.Format32bppPArgb))
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                CatPainter.DrawCat(g, side * 0.5f, side * 0.54f, _scale, _activeCoat, _state, _time, _yaw, _gaitPhase, _rollAngle, _showDot);
+
+                IntPtr screenDc = GetDC(IntPtr.Zero);
+                IntPtr memDc = CreateCompatibleDC(screenDc);
+                IntPtr hBmp = bmp.GetHbitmap(Color.FromArgb(0));
+                IntPtr oldBmp = SelectObject(memDc, hBmp);
+                try
+                {
+                    var topPos = new POINT { X = (int)Math.Round(_catX - side * 0.5f), Y = (int)Math.Round(_catY - side * 0.54f) };
+                    var size = new SIZE { cx = side, cy = side };
+                    var srcPos = new POINT { X = 0, Y = 0 };
+                    var blend = new BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
+                    UpdateLayeredWindow(Handle, screenDc, ref topPos, ref size, memDc, ref srcPos, 0, ref blend, 2);
+                }
+                finally
+                {
+                    SelectObject(memDc, oldBmp);
+                    DeleteObject(hBmp);
+                    DeleteDC(memDc);
+                    ReleaseDC(IntPtr.Zero, screenDc);
+                }
+            }
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            _timer.Stop();
+            if (_mouseHook != IntPtr.Zero) UnhookWindowsHookEx(_mouseHook);
+            _tray.Visible = false;
+            base.OnFormClosed(e);
+        }
+    }
+
+    internal static class Program
+    {
+        [STAThread]
+        private static void Main(string[] args)
+        {
+            for (int i = 0; i < args.Length - 2; i++)
+            {
+                if (args[i] == "--preview-custom")
+                {
+                    CatPainter.RenderCustomPreviewSheet(args[i + 1], args[i + 2]);
+                    return;
+                }
+            }
+
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new CatOverlayForm());
+        }
+    }
+}
