@@ -111,12 +111,12 @@ public struct MenuBarPopoverView: View {
     public let onQuit: () -> Void
 
     private let quickTriggers: [(label: String, icon: String, clip: CatClip)] = [
-        ("Meow", "waveform", .meow),
-        ("Purr", "heart.fill", .purrAndTurn),
-        ("Spin", "sparkles", .spinAndFall),
-        ("Stretch", "arrow.up.left.and.arrow.down.right", .stretch),
-        ("Roll", "arrow.trianglehead.2.clockwise.rotate.90", .roll),
-        ("Sleep", "moon.zzz.fill", .sleep)
+        ("喵呜", "waveform", .meow),
+        ("呼噜", "heart.fill", .purrAndTurn),
+        ("转晕", "sparkles", .spinAndFall),
+        ("伸懒腰", "arrow.up.left.and.arrow.down.right", .stretch),
+        ("打滚", "arrow.trianglehead.2.clockwise.rotate.90", .roll),
+        ("睡觉", "moon.zzz.fill", .sleep)
     ]
 
     public var body: some View {
@@ -129,7 +129,7 @@ public struct MenuBarPopoverView: View {
             footerSection
         }
         .padding(14)
-        .frame(width: 342)
+        .frame(width: 360)
         .background(CatTheme.ground)
         .foregroundStyle(CatTheme.ink)
     }
@@ -151,14 +151,14 @@ public struct MenuBarPopoverView: View {
                 .overlay(Circle().stroke(CatTheme.line, lineWidth: 1))
 
             VStack(alignment: .leading, spacing: 1) {
-                Text("Cat cursor")
+                Text("猫咪光标")
                     .font(.system(size: 16, weight: .bold, design: .rounded))
                     .foregroundStyle(CatTheme.ink)
                 HStack(spacing: 5) {
                     Circle()
                         .fill(settings.isEnabled ? CatTheme.amber : CatTheme.text.opacity(0.45))
                         .frame(width: 6, height: 6)
-                    Text(settings.isEnabled ? "Active on desktop" : "Paused (Cmd+Opt+P)")
+                    Text(settings.isEnabled ? "桌面运行中" : "已暂停（⌘⌥P 恢复）")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(CatTheme.text)
                 }
@@ -172,7 +172,7 @@ public struct MenuBarPopoverView: View {
                 HStack(spacing: 5) {
                     Image(systemName: settings.isEnabled ? "pause.fill" : "play.fill")
                         .font(.system(size: 10, weight: .bold))
-                    Text(settings.isEnabled ? "Pause" : "Resume")
+                    Text(settings.isEnabled ? "暂停" : "唤醒")
                         .font(.system(size: 12, weight: .semibold))
                 }
                 .padding(.horizontal, 12)
@@ -190,7 +190,7 @@ public struct MenuBarPopoverView: View {
     private var coatSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Coat")
+                Text("毛色外观")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(CatTheme.text)
                 Spacer()
@@ -228,7 +228,7 @@ public struct MenuBarPopoverView: View {
             if !settings.customCoats.isEmpty {
                 Divider().overlay(CatTheme.line)
                 HStack(spacing: 6) {
-                    Text("My custom cats")
+                    Text("我的自定义小猫")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(CatTheme.text)
                     Spacer()
@@ -241,7 +241,7 @@ public struct MenuBarPopoverView: View {
                             .foregroundStyle(CatTheme.text)
                     }
                     .buttonStyle(.plain)
-                    .help("Open custom-coats.json folder")
+                    .help("打开自定义毛色目录")
                 }
 
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -282,7 +282,7 @@ public struct MenuBarPopoverView: View {
         VStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Label("Size", systemImage: "arrow.up.left.and.down.right.magnifyingglass")
+                    Label("小猫尺寸", systemImage: "arrow.up.left.and.down.right.magnifyingglass")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(CatTheme.ink)
                     Spacer()
@@ -290,7 +290,7 @@ public struct MenuBarPopoverView: View {
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .foregroundStyle(CatTheme.text)
                     if abs(settings.sizeScale - 1.0) > 0.03 {
-                        Button("Reset") {
+                        Button("重置") {
                             settings.sizeScale = 1.0
                         }
                         .font(.system(size: 10, weight: .semibold))
@@ -329,10 +329,12 @@ public struct MenuBarPopoverView: View {
             }
 
             HStack(spacing: 4) {
-                Text("Target")
+                Text("指针样式")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(CatTheme.text)
-                Spacer()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 4)
                 ForEach(PointerDotStyle.allCases) { style in
                     let active = settings.pointerDotStyle == style
                     Button {
@@ -350,8 +352,10 @@ public struct MenuBarPopoverView: View {
                                 .font(.system(size: 9.5, weight: .bold))
                             Text(style.displayName)
                                 .font(.system(size: 10.5, weight: .semibold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
-                        .padding(.horizontal, 7.5)
+                        .padding(.horizontal, 7)
                         .padding(.vertical, 5)
                         .background(
                             active
@@ -366,11 +370,11 @@ public struct MenuBarPopoverView: View {
             }
 
             HStack(spacing: 6) {
-                Text("System arrow")
+                Text("系统箭头")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(CatTheme.text)
                 Spacer()
-                ForEach([(true, "Hide", "eye.slash.fill"), (false, "Keep", "cursorarrow")], id: \.0) { hideValue, label, icon in
+                ForEach([(true, "隐藏", "eye.slash.fill"), (false, "保留", "cursorarrow")], id: \.0) { hideValue, label, icon in
                     let active = settings.hideSystemCursor == hideValue
                     Button {
                         settings.hideSystemCursor = hideValue
@@ -422,10 +426,10 @@ public struct MenuBarPopoverView: View {
             }
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
-                reactionChip(title: "Volume meow", icon: "speaker.wave.3", isOn: $settings.reactToVolume)
-                reactionChip(title: "Shake tricks", icon: "hand.wave", isOn: $settings.reactToShake)
-                reactionChip(title: "Scroll roll", icon: "computermouse", isOn: $settings.reactToScroll)
-                reactionChip(title: "Idle nap", icon: "moon.zzz", isOn: $settings.idleSleepEnabled)
+                reactionChip(title: "音量喵叫", icon: "speaker.wave.3", isOn: $settings.reactToVolume)
+                reactionChip(title: "晃动互动", icon: "hand.wave", isOn: $settings.reactToShake)
+                reactionChip(title: "滚轮翻滚", icon: "computermouse", isOn: $settings.reactToScroll)
+                reactionChip(title: "静止打盹", icon: "moon.zzz", isOn: $settings.idleSleepEnabled)
             }
         }
         .padding(11)
@@ -458,7 +462,7 @@ public struct MenuBarPopoverView: View {
 
     private var quickActionsSection: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("Try personality")
+            Text("互动彩蛋")
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(CatTheme.text)
 
@@ -497,7 +501,7 @@ public struct MenuBarPopoverView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "hand.raised.circle")
                             .font(.system(size: 12, weight: .semibold))
-                        Text("Grant Accessibility for global clicks in all apps")
+                        Text("开启辅助功能权限，以支持全局点击互动")
                             .font(.system(size: 11, weight: .medium))
                         Spacer()
                         Image(systemName: "arrow.up.right")
@@ -518,7 +522,7 @@ public struct MenuBarPopoverView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "figure.walk.motion")
                             .font(.system(size: 12, weight: .semibold))
-                        Text("Mechanism & Sprites")
+                        Text("动作实验室")
                             .font(.system(size: 12, weight: .semibold))
                     }
                     .frame(maxWidth: .infinity)
@@ -531,7 +535,7 @@ public struct MenuBarPopoverView: View {
                 Button {
                     onQuit()
                 } label: {
-                    Text("Quit")
+                    Text("退出")
                         .font(.system(size: 12, weight: .semibold))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)

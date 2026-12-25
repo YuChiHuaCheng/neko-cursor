@@ -54,7 +54,7 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>en</string>
+    <string>zh_CN</string>
     <key>CFBundleExecutable</key>
     <string>CatCursor</string>
     <key>CFBundleIconFile</key>
@@ -66,7 +66,7 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
     <key>CFBundleName</key>
     <string>Cat Cursor</string>
     <key>CFBundleDisplayName</key>
-    <string>Cat Cursor</string>
+    <string>猫咪光标</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

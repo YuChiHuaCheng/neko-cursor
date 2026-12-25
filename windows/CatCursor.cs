@@ -72,19 +72,19 @@ namespace CatCursorWin
     {
         public static readonly List<CustomCatProfile> All = new List<CustomCatProfile>
         {
-            new CustomCatProfile { id = "black", name = "Black", furHex = "#050505", rimHex = "#414141", eyeHex = "#EAB73C", lidHex = "#EAB73C", pupilHex = null, mouthHex = "#A32A38", stickerHex = "#F6F6F3" },
+            new CustomCatProfile { id = "black", name = "黑猫", furHex = "#050505", rimHex = "#414141", eyeHex = "#EAB73C", lidHex = "#EAB73C", pupilHex = null, mouthHex = "#A32A38", stickerHex = "#F6F6F3" },
             new CustomCatProfile {
                 id = "lihuaWhite", name = "狸花加白", furHex = "#A18D76", rimHex = "#524538", eyeHex = "#F5EDC8", lidHex = "#2E261E", pupilHex = "#18130E",
                 stripeHex = "#3D3126", mouthHex = "#A64B58", stickerHex = "#F6F6F3",
                 whiteMarkings = new WhiteMarkings { colorHex = "#FAF8F4", belly = true, chestBib = true, muzzle = true, socks = true, sockHeight = 0.36 }
             },
-            new CustomCatProfile { id = "orange", name = "Orange", furHex = "#EE8E35", rimHex = "#B4520F", eyeHex = "#FFF3D6", lidHex = "#4A1F06", pupilHex = "#1D0D04", stripeHex = "#C55F14", mouthHex = "#6B1420", stickerHex = "#F6F6F3" },
+            new CustomCatProfile { id = "orange", name = "橘猫", furHex = "#EE8E35", rimHex = "#B4520F", eyeHex = "#FFF3D6", lidHex = "#4A1F06", pupilHex = "#1D0D04", stripeHex = "#C55F14", mouthHex = "#6B1420", stickerHex = "#F6F6F3" },
             new CustomCatProfile {
-                id = "tuxedo", name = "Tuxedo", furHex = "#101116", rimHex = "#4D505C", eyeHex = "#EAB73C", lidHex = "#EAB73C", pupilHex = null, mouthHex = "#A32A38", stickerHex = "#F6F6F3",
+                id = "tuxedo", name = "奶牛猫", furHex = "#101116", rimHex = "#4D505C", eyeHex = "#EAB73C", lidHex = "#EAB73C", pupilHex = null, mouthHex = "#A32A38", stickerHex = "#F6F6F3",
                 whiteMarkings = new WhiteMarkings { colorHex = "#F6F6F3", belly = false, chestBib = true, muzzle = false, socks = true, sockHeight = 0.22 }
             },
-            new CustomCatProfile { id = "white", name = "Snow", furHex = "#F7F5F0", rimHex = "#CBC7BE", eyeHex = "#285B8E", lidHex = "#3D3A35", pupilHex = "#162E47", mouthHex = "#B84A5A", stickerHex = "#DCDAD4" },
-            new CustomCatProfile { id = "gray", name = "Tabby", furHex = "#888D96", rimHex = "#5E636C", eyeHex = "#FAF6E6", lidHex = "#2A2D33", pupilHex = "#1B1E22", stripeHex = "#4E535E", mouthHex = "#8F2D3A", stickerHex = "#F6F6F3" }
+            new CustomCatProfile { id = "white", name = "白猫", furHex = "#F7F5F0", rimHex = "#CBC7BE", eyeHex = "#285B8E", lidHex = "#3D3A35", pupilHex = "#162E47", mouthHex = "#B84A5A", stickerHex = "#DCDAD4" },
+            new CustomCatProfile { id = "gray", name = "银渐层", furHex = "#888D96", rimHex = "#5E636C", eyeHex = "#FAF6E6", lidHex = "#2A2D33", pupilHex = "#1B1E22", stripeHex = "#4E535E", mouthHex = "#8F2D3A", stickerHex = "#F6F6F3" }
         };
 
         public static Color ParseHex(string hex, Color fallback)
@@ -677,7 +677,7 @@ namespace CatCursorWin
                 CatPainter.DrawCat(g, 16, 18, 0.42f, BuiltInCoats.All[0], CatState.Sit, 0f, -0.4f, 0f, 0f, false);
                 _tray.Icon = Icon.FromHandle(iconBmp.GetHicon());
             }
-            _tray.Text = "CatCursor - 桌面猫咪光标";
+            _tray.Text = "猫咪光标 - 桌面小猫鼠标";
             _tray.ContextMenuStrip = _menu;
             _tray.Visible = true;
             RebuildTrayMenu();
@@ -687,12 +687,12 @@ namespace CatCursorWin
         {
             _menu.Items.Clear();
 
-            var toggleItem = new ToolStripMenuItem(_enabled ? "暂停小猫 (Pause)" : "唤醒小猫 (Resume)");
+            var toggleItem = new ToolStripMenuItem(_enabled ? "暂停小猫" : "唤醒小猫");
             toggleItem.Click += (s, e) => { _enabled = !_enabled; Visible = _enabled; RebuildTrayMenu(); };
             _menu.Items.Add(toggleItem);
             _menu.Items.Add(new ToolStripSeparator());
 
-            var coatsMenu = new ToolStripMenuItem("选择毛色 (Coat)");
+            var coatsMenu = new ToolStripMenuItem("选择毛色");
             foreach (var c in BuiltInCoats.All)
             {
                 var coat = c;
@@ -713,7 +713,7 @@ namespace CatCursorWin
             }
             _menu.Items.Add(coatsMenu);
 
-            var sizeMenu = new ToolStripMenuItem("体型大小 (Size)");
+            var sizeMenu = new ToolStripMenuItem("小猫尺寸");
             foreach (var pair in new[] { Tuple.Create("小巧 (85%)", 1.0f), Tuple.Create("标准 (100%)", 1.25f), Tuple.Create("大只 (130%)", 1.6f) })
             {
                 var p = pair;
@@ -723,11 +723,11 @@ namespace CatCursorWin
             }
             _menu.Items.Add(sizeMenu);
 
-            var dotItem = new ToolStripMenuItem("显示精准黑圆点 (Target Dot)") { Checked = _showDot };
+            var dotItem = new ToolStripMenuItem("显示毛线球指针") { Checked = _showDot };
             dotItem.Click += (s, e) => { _showDot = !_showDot; RebuildTrayMenu(); };
             _menu.Items.Add(dotItem);
 
-            var folderItem = new ToolStripMenuItem("打开自定义毛色目录 (custom-coats.json)");
+            var folderItem = new ToolStripMenuItem("打开自定义毛色目录");
             folderItem.Click += (s, e) =>
             {
                 string dir = Path.GetDirectoryName(BuiltInCoats.CustomConfigPath());
@@ -737,7 +737,7 @@ namespace CatCursorWin
             _menu.Items.Add(folderItem);
 
             _menu.Items.Add(new ToolStripSeparator());
-            var quitItem = new ToolStripMenuItem("退出 CatCursor");
+            var quitItem = new ToolStripMenuItem("退出猫咪光标");
             quitItem.Click += (s, e) => { _tray.Visible = false; Application.Exit(); };
             _menu.Items.Add(quitItem);
         }

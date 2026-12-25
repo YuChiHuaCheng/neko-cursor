@@ -63,7 +63,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
             button.image = MenuBarIconRenderer.makeMenuBarTemplateIcon(isPaused: !settings.isEnabled)
-            button.toolTip = "Cat cursor"
+            button.toolTip = "猫咪光标"
             button.action = #selector(togglePopover(_:))
             button.target = self
         }

@@ -45,7 +45,7 @@ public final class MechanismInspectorWindowController {
             backing: .buffered,
             defer: false
         )
-        win.title = "Cat cursor"
+        win.title = "猫咪光标 · 动作实验室"
         win.titlebarAppearsTransparent = true
         win.isMovableByWindowBackground = true
         win.backgroundColor = NSColor(red: 0.918, green: 0.918, blue: 0.918, alpha: 1.0)
@@ -60,9 +60,9 @@ public final class MechanismInspectorWindowController {
 }
 
 private enum InspectorTab: String, CaseIterable, Identifiable {
-    case playground = "Playground"
-    case spriteSheet = "Sprite sheet"
-    case mechanism = "Mechanism"
+    case playground = "互动沙盒"
+    case spriteSheet = "动作图鉴"
+    case mechanism = "骨骼动作"
 
     var id: String { rawValue }
 }
@@ -166,7 +166,7 @@ private struct MechanismInspectorRootView: View {
             HStack(spacing: 8) {
                 CatMiniPreview(coat: settings.coat, customCoat: settings.activeCustomCoat, clip: .sit, progress: 0.0, yaw: -.pi / 4.0, ppuRatio: 0.50)
                     .frame(width: 30, height: 30)
-                Text("Cat cursor")
+                Text("猫咪光标")
                     .font(.system(size: 16, weight: .bold, design: .rounded))
                     .foregroundStyle(CatTheme.ink)
             }
@@ -180,7 +180,7 @@ private struct MechanismInspectorRootView: View {
                     Circle()
                         .fill(settings.coat == .black ? Color(red: 0.91, green: 0.52, blue: 0.18) : CatTheme.ink)
                         .frame(width: 10, height: 10)
-                    Text(settings.coat == .black ? "Orange cat" : "Black cat")
+                    Text(settings.coat == .black ? "切换橘猫" : "切换黑猫")
                         .font(.system(size: 12, weight: .semibold))
                 }
                 .padding(.horizontal, 12)
@@ -264,7 +264,7 @@ private struct MechanismInspectorRootView: View {
                             vm.frameFloat = Double((currentFrameIndex + 1) % vm.selectedClip.frameCount)
                         }
 
-                        Text("Frame \(currentFrameIndex + 1) of \(vm.selectedClip.frameCount)")
+                        Text("第 \(currentFrameIndex + 1) / \(vm.selectedClip.frameCount) 帧")
                             .font(.system(size: 13, weight: .semibold, design: .monospaced))
                             .foregroundStyle(CatTheme.text)
                             .padding(.leading, 6)
@@ -304,7 +304,7 @@ private struct MechanismInspectorRootView: View {
                         Button {
                             vm.showBonesLocal.toggle()
                         } label: {
-                            Text("Show bones")
+                            Text("显示骨骼")
                                 .font(.system(size: 13, weight: .bold))
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 8)
@@ -400,7 +400,7 @@ private struct MechanismInspectorRootView: View {
                         Button {
                             vm.inspectedSheetClip = nil
                         } label: {
-                            Text("All animations")
+                            Text("返回全部动作")
                                 .font(.system(size: 13, weight: .semibold))
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 7)
@@ -458,7 +458,7 @@ private struct MechanismInspectorRootView: View {
                                             .font(.system(size: 13, weight: .bold))
                                             .foregroundStyle(CatTheme.ink)
                                         Spacer()
-                                        Text("\(clip.frameCount)f")
+                                        Text("\(clip.frameCount) 帧")
                                             .font(.system(size: 11, weight: .medium, design: .monospaced))
                                             .foregroundStyle(CatTheme.text)
                                     }
@@ -508,7 +508,7 @@ private struct PlaygroundSandboxView: View {
                 CatTheme.paper.opacity(0.6)
 
                 VStack {
-                    Text("Move, click, scroll, shake, bat the yarn ball, or slide volume to hear a meow")
+                    Text("试试移动、点击、滚动、晃动鼠标，拨弄毛线球，或拖动左侧音量条听小猫喵喵叫")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(CatTheme.text)
                         .padding(.top, 16)

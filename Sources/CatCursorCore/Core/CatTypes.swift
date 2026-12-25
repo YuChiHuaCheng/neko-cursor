@@ -25,23 +25,23 @@ public enum CatClip: String, CaseIterable, Codable, Sendable, Identifiable {
 
     public var displayName: String {
         switch self {
-        case .idle: return "Idle"
-        case .walk: return "Walk"
-        case .run: return "Run"
-        case .sit: return "Sit"
-        case .loading: return "Loading"
-        case .lieDown: return "Lie down"
-        case .sleep: return "Sleep"
-        case .wakeUp: return "Wake up"
-        case .leftPaw: return "Left paw"
-        case .rightPaw: return "Right paw"
-        case .bothPaws: return "Both paws"
-        case .drag: return "Drag"
-        case .spinAndFall: return "Spin and fall"
-        case .purrAndTurn: return "Purr and turn"
-        case .stretch: return "Stretch"
-        case .meow: return "Meow"
-        case .roll: return "Roll"
+        case .idle: return "待机"
+        case .walk: return "散步"
+        case .run: return "奔跑"
+        case .sit: return "坐下"
+        case .loading: return "加载中"
+        case .lieDown: return "趴下"
+        case .sleep: return "睡觉"
+        case .wakeUp: return "醒来"
+        case .leftPaw: return "左爪拍"
+        case .rightPaw: return "右爪拍"
+        case .bothPaws: return "双爪拍"
+        case .drag: return "拖拽"
+        case .spinAndFall: return "转晕倒地"
+        case .purrAndTurn: return "呼噜转圈"
+        case .stretch: return "伸懒腰"
+        case .meow: return "喵呜"
+        case .roll: return "打滚"
         }
     }
 
@@ -115,12 +115,12 @@ public enum CatCoat: String, CaseIterable, Codable, Sendable, Identifiable {
 
     public var displayName: String {
         switch self {
-        case .black: return "Black"
+        case .black: return "黑猫"
         case .lihuaWhite: return "狸花加白"
-        case .orange: return "Orange"
-        case .tuxedo: return "Tuxedo"
-        case .white: return "Snow"
-        case .gray: return "Tabby"
+        case .orange: return "橘猫"
+        case .tuxedo: return "奶牛猫"
+        case .white: return "白猫"
+        case .gray: return "银渐层"
         }
     }
 }
@@ -134,8 +134,8 @@ public enum CursorFollowMode: String, CaseIterable, Codable, Sendable, Identifia
 
     public var displayName: String {
         switch self {
-        case .onPointer: return "On cursor"
-        case .companion: return "Companion"
+        case .onPointer: return "贴紧光标"
+        case .companion: return "伴随模式"
         }
     }
 
@@ -161,10 +161,10 @@ public enum PointerDotStyle: String, CaseIterable, Codable, Sendable, Identifiab
 
     public var displayName: String {
         switch self {
-        case .off: return "Off"
-        case .classic: return "Dot"
+        case .off: return "隐藏"
+        case .classic: return "圆点"
         case .yarn: return "毛线球"
-        case .laser: return "Laser"
+        case .laser: return "激光点"
         }
     }
 }
