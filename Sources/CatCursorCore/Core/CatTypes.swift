@@ -139,14 +139,13 @@ public enum CursorFollowMode: String, CaseIterable, Codable, Sendable, Identifia
         }
     }
 
-    /// Screen-space extra offset in points applied in addition to paw-hotspot alignment
-    /// so the cat never obscures the active click point during everyday work.
+    /// Screen-space extra offset in points applied in addition to paw-hotspot alignment.
     public var offsetPoints: CGPoint {
         switch self {
         case .onPointer:
-            return CGPoint(x: 16, y: 12)
+            return .zero
         case .companion:
-            return CGPoint(x: 40, y: 28)
+            return CGPoint(x: 28, y: -22)
         }
     }
 }

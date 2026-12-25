@@ -179,27 +179,34 @@ namespace CatCursorWin
                 g.FillEllipse(shBrush, -shW * 0.5f + 2f, 12f, shW, 13f);
             }
 
-            // Target yarn ball at click point
+            // Target rolling editorial yarn ball at click point
             if (showDot)
             {
-                float yx = -24f, yy = 12f, yr = 6.2f;
-                using (var tailPenW = new Pen(Color.White, 3.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                using (var tailPen = new Pen(Color.FromArgb(224, 158, 36), 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                float yx = -24f, yy = 12f, yr = 7.0f;
+                float spinDeg = gaitPhase * 32f;
+                using (var tailPenW = new Pen(Color.FromArgb(246, 246, 243), 4.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                using (var tailPen = new Pen(Color.FromArgb(233, 181, 58), 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 {
-                    g.DrawBezier(tailPenW, yx + 3f, yy + 3f, yx + 8f, yy + 8f, yx + 10f, yy + 2f, yx + 14f, yy + 6f);
-                    g.DrawBezier(tailPen, yx + 3f, yy + 3f, yx + 8f, yy + 8f, yx + 10f, yy + 2f, yx + 14f, yy + 6f);
+                    float sway = (float)Math.Sin(gaitPhase * 1.4f + t * 2.0f) * 2.5f;
+                    g.DrawBezier(tailPenW, yx + 3.5f, yy + 3f, yx + 8f, yy + 6f + sway, yx + 11f, yy + 2f - sway, yx + 15f, yy + 5f);
+                    g.DrawBezier(tailPen, yx + 3.5f, yy + 3f, yx + 8f, yy + 6f + sway, yx + 11f, yy + 2f - sway, yx + 15f, yy + 5f);
                 }
-                using (var rimB = new SolidBrush(Color.White))
-                using (var yarnB = new SolidBrush(Color.FromArgb(238, 182, 54)))
-                using (var grooveP = new Pen(Color.FromArgb(175, 138, 84, 10), 1.1f))
-                using (var hiP = new Pen(Color.FromArgb(215, 255, 245, 196), 0.9f))
+                GraphicsState ys = g.Save();
+                g.TranslateTransform(yx, yy);
+                g.RotateTransform(spinDeg);
+                using (var rimB = new SolidBrush(Color.FromArgb(246, 246, 243)))
+                using (var yarnB = new SolidBrush(Color.FromArgb(233, 181, 58)))
+                using (var grooveP = new Pen(Color.FromArgb(140, 143, 86, 13), 1.05f))
+                using (var hiP = new Pen(Color.FromArgb(145, 255, 242, 190), 0.85f))
                 {
-                    g.FillEllipse(rimB, yx - yr - 1.4f, yy - yr - 1.4f, (yr + 1.4f) * 2, (yr + 1.4f) * 2);
-                    g.FillEllipse(yarnB, yx - yr, yy - yr, yr * 2, yr * 2);
-                    g.DrawArc(grooveP, yx - yr + 1f, yy - yr + 1f, (yr - 1f) * 2, (yr - 1f) * 2, 20, 140);
-                    g.DrawArc(grooveP, yx - yr + 1.5f, yy - yr + 1.5f, (yr - 1.5f) * 2, (yr - 1.5f) * 2, 200, 140);
-                    g.DrawArc(hiP, yx - yr + 2f, yy - yr + 2f, (yr - 2f) * 2, (yr - 2f) * 2, 210, 90);
+                    g.FillEllipse(rimB, -yr - 2.0f, -yr - 2.0f, (yr + 2.0f) * 2, (yr + 2.0f) * 2);
+                    g.FillEllipse(yarnB, -yr, -yr, yr * 2, yr * 2);
+                    g.DrawArc(grooveP, -yr + 1f, -yr + 1f, (yr - 1f) * 2, (yr - 1f) * 2, 15, 150);
+                    g.DrawArc(grooveP, -yr + 1.5f, -yr + 2.5f, (yr - 1.5f) * 2, (yr - 2.5f) * 2, 195, 150);
+                    g.DrawArc(grooveP, -yr + 2.8f, -yr + 0.5f, (yr - 2.8f) * 2, (yr - 0.5f) * 2, 75, 160);
+                    g.DrawArc(hiP, -yr + 2f, -yr + 2f, (yr - 2f) * 2, (yr - 2f) * 2, 205, 95);
                 }
+                g.Restore(ys);
             }
 
             g.TranslateTransform(0, bob);
@@ -844,10 +851,8 @@ namespace CatCursorWin
                 TriggerState(CatState.Purr, 1.5f);
             }
 
-            bool resting = (_state == CatState.Sit || _state == CatState.Sleep || _state == CatState.Idle);
-            float extraRest = resting ? 24f * _scale : 0f;
-            float targetX = mouse.X + 28f * _scale + extraRest;
-            float targetY = mouse.Y - 12f * _scale - extraRest * 0.7f;
+            float targetX = mouse.X + 20f * _scale;
+            float targetY = mouse.Y + 14f * _scale;
             float dx = targetX - _catX;
             float dy = targetY - _catY;
             float dist = (float)Math.Sqrt(dx * dx + dy * dy);

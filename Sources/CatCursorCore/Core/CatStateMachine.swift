@@ -907,21 +907,14 @@ public final class CatStateMachine: @unchecked Sendable {
         )
     }
 
-    /// Returns the canonical upper-right resting body center for `pointer`, retreating
-    /// comfortably away from the click hotspot when idle/resting so it never obscures content.
+    /// Returns the canonical upper-right resting body center for `pointer`.
     public func canonicalPerchCenter(for pointer: CGPoint) -> CGPoint {
-        let base = Self.computeAlignedBodyCenter(
+        Self.computeAlignedBodyCenter(
             pointer: pointer,
             clip: .idle,
             yaw: Self.canonicalRestYaw,
             followMode: followMode,
             pixelsPerUnit: pixelsPerUnit
-        )
-        let scaleFactor = CGFloat(pixelsPerUnit / 34.0)
-        // Extra cozy resting clearance up-right away from the cursor target
-        return CGPoint(
-            x: base.x + 28.0 * scaleFactor,
-            y: base.y + 22.0 * scaleFactor
         )
     }
 

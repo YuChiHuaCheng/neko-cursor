@@ -152,6 +152,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         inputMonitor.onLeftClick = { [weak self] point in
             guard let self, self.settings.isEnabled else { return }
             self.stateMachine.handleLeftClick(at: point)
+            self.pointerDotWindow.triggerClickBounce(intensity: 0.75)
         }
         inputMonitor.onLeftDrag = { [weak self] point in
             guard let self, self.settings.isEnabled else { return }
@@ -164,10 +165,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         inputMonitor.onRightClick = { [weak self] in
             guard let self, self.settings.isEnabled else { return }
             self.stateMachine.handleRightClick()
+            self.pointerDotWindow.triggerClickBounce(intensity: 0.9)
         }
         inputMonitor.onMiddleClick = { [weak self] in
             guard let self, self.settings.isEnabled else { return }
             self.stateMachine.handleMiddleClick()
+            self.pointerDotWindow.triggerClickBounce(intensity: 1.0)
         }
         inputMonitor.onScroll = { [weak self] dx, dy, isPrecise, isMomentum in
             guard let self, self.settings.isEnabled else { return }
@@ -266,7 +269,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         pointerDotWindow.update(
             pointerScreenPos: pointer,
             style: settings.pointerDotStyle,
-            enabled: settings.isEnabled
+            enabled: settings.isEnabled,
+            dt: dt
         )
     }
 }

@@ -1,14 +1,24 @@
 import AppKit
+import simd
 import CatCursorCore
 
-/// Independent zero-lag floating dot panel pinned directly to the real macOS pointer hotspot,
-/// matching the `#dot` target on catcursor.space (or a glowing red laser dot).
+/// Independent zero-lag floating target panel pinned directly to the real macOS pointer hotspot,
+/// supporting classic dot, glowing laser dot, and a 3D physically rolling editorial yarn ball
+/// with live trailing string physics & elastic click bounce!
 @MainActor
 public final class PointerDotWindow {
     private let panel: NSPanel
     private let dotView: PointerDotView
-    private let windowSize: CGFloat = 46
+    private let windowSize: CGFloat = 76
     private var isVisible = false
+
+    // Live 3D rolling & trailing yarn physics state
+    private var lastPointerPos: CGPoint?
+    private var rollMatrix = simd_float3x3(1)
+    private var angularVel = SIMD3<Float>(0, 0, 0)
+    private var bouncePhase: Double = 0
+    private var bounceAmp: Double = 0
+    private var tailNodes: [CGPoint] = []
 
     public init() {
         let frame = NSRect(x: 0, y: 0, width: windowSize, height: windowSize)
@@ -45,12 +55,21 @@ public final class PointerDotWindow {
         }
     }
 
-    public func update(pointerScreenPos: CGPoint, style: PointerDotStyle, enabled: Bool) {
+    /// Triggers an elastic squash-and-stretch jiggle + spin kick when the cat slaps the yarn ball!
+    public func triggerClickBounce(intensity: Double = 1.0) {
+        bounceAmp = min(0.28, 0.16 + intensity * 0.10)
+        bouncePhase = 0
+        // Playful little spin kick when batted by a paw
+        angularVel += SIMD3<Float>(Float.random(in: -5.5...5.5), Float.random(in: -6.5...6.5), Float.random(in: -2.0...2.0))
+    }
+
+    public func update(pointerScreenPos: CGPoint, style: PointerDotStyle, enabled: Bool, dt: Double = 1.0 / 60.0) {
         guard enabled, style != .off else {
             hide()
             return
         }
 
+        let clampedDt = max(0.001, min(0.05, dt))
         let origin = CGPoint(
             x: round(pointerScreenPos.x - windowSize * 0.5),
             y: round(pointerScreenPos.y - windowSize * 0.5)
@@ -59,8 +78,25 @@ public final class PointerDotWindow {
             panel.setFrameOrigin(origin)
         }
 
-        if dotView.style != style {
-            dotView.style = style
+        var needsRedraw = (dotView.style != style)
+        dotView.style = style
+
+        if style == .yarn {
+            stepYarnPhysics(pointer: pointerScreenPos, dt: clampedDt)
+            dotView.rollMatrix = rollMatrix
+            dotView.bounceSquash = CGFloat(bounceAmp * sin(bouncePhase * 28.0))
+            // Convert global screen tail nodes into local view coordinates centered at (midX, midY)
+            let center = CGPoint(x: windowSize * 0.5, y: windowSize * 0.5)
+            dotView.localTailPoints = tailNodes.map { pt in
+                CGPoint(
+                    x: center.x + (pt.x - pointerScreenPos.x),
+                    y: center.y + (pt.y - pointerScreenPos.y)
+                )
+            }
+            needsRedraw = true
+        }
+
+        if needsRedraw {
             dotView.needsDisplay = true
         }
 
@@ -69,24 +105,179 @@ public final class PointerDotWindow {
             isVisible = true
         }
     }
+
+    private func stepYarnPhysics(pointer: CGPoint, dt: Double) {
+        let ballRadius: Float = 8.4
+
+        if let prev = lastPointerPos {
+            let dx = Float(pointer.x - prev.x)
+            let dy = Float(pointer.y - prev.y)
+            let dist = hypot(dx, dy)
+            if dist > 0.05 {
+                // True no-slip 3D sphere rolling:
+                // moving +X rolls around +Y axis; moving +Y (up in AppKit) rolls around -X axis!
+                let angle = min(1.2, dist / ballRadius)
+                let axis = simd_normalize(SIMD3<Float>(-dy, dx, 0.0))
+                let deltaRot = Self.rotationMatrix(axis: axis, angle: angle)
+                rollMatrix = deltaRot * rollMatrix
+                // Carry slight rotational inertia so the yarn ball finishes rolling naturally on stop
+                let instOmega = axis * Float(min(22.0, Double(angle) / dt))
+                angularVel = angularVel * 0.55 + instOmega * 0.45
+            } else {
+                // Soft rotational coasting & damping when stopped
+                let speed = simd_length(angularVel)
+                if speed > 0.08 {
+                    let axis = angularVel / speed
+                    rollMatrix = Self.rotationMatrix(axis: axis, angle: speed * Float(dt)) * rollMatrix
+                    angularVel *= Float(exp(-10.5 * dt))
+                } else {
+                    angularVel = .zero
+                }
+            }
+        }
+        lastPointerPos = pointer
+
+        // Elastic squash-and-stretch bounce decay
+        if bounceAmp > 0.002 {
+            bouncePhase += dt
+            bounceAmp *= exp(-8.5 * dt)
+        } else {
+            bounceAmp = 0
+        }
+
+        // 6-node trailing yarn thread: genuine soft wavy S-curl hugging the bottom edge when still,
+        // and flowing smoothly behind the rolling ball when moving!
+        let segLen: CGFloat = 2.4
+        if tailNodes.isEmpty {
+            let restOffsets: [(CGFloat, CGFloat)] = [
+                (4.4, -6.2), (6.6, -7.2), (9.0, -6.4), (10.8, -4.8), (12.6, -5.2), (13.6, -6.8)
+            ]
+            for (ox, oy) in restOffsets {
+                tailNodes.append(CGPoint(x: pointer.x + ox, y: pointer.y + oy))
+            }
+        } else {
+            tailNodes[0] = CGPoint(x: pointer.x + 4.4, y: pointer.y - 6.2)
+            let speed = simd_length(angularVel)
+            let restOffsets: [(CGFloat, CGFloat)] = [
+                (4.4, -6.2), (6.6, -7.2), (9.0, -6.4), (10.8, -4.8), (12.6, -5.2), (13.6, -6.8)
+            ]
+            for i in 1..<tailNodes.count {
+                var cur = tailNodes[i]
+                let prev = tailNodes[i - 1]
+                if speed < 2.5 {
+                    let tx = pointer.x + restOffsets[i].0
+                    let ty = pointer.y + restOffsets[i].1
+                    cur.x += (tx - cur.x) * CGFloat(min(1.0, dt * 6.0))
+                    cur.y += (ty - cur.y) * CGFloat(min(1.0, dt * 6.0))
+                    tailNodes[i] = cur
+                } else {
+                    let vx = cur.x - prev.x
+                    let vy = cur.y - prev.y
+                    let d = max(0.001, hypot(vx, vy))
+                    tailNodes[i] = CGPoint(
+                        x: prev.x + (vx / d) * segLen,
+                        y: prev.y + (vy / d) * segLen
+                    )
+                }
+            }
+            let maxReach: CGFloat = windowSize * 0.40
+            for i in 1..<tailNodes.count {
+                let rx = tailNodes[i].x - pointer.x
+                let ry = tailNodes[i].y - pointer.y
+                let rd = hypot(rx, ry)
+                if rd > maxReach {
+                    tailNodes[i] = CGPoint(
+                        x: pointer.x + (rx / rd) * maxReach,
+                        y: pointer.y + (ry / rd) * maxReach
+                    )
+                }
+            }
+        }
+    }
+
+    private static func rotationMatrix(axis: SIMD3<Float>, angle: Float) -> simd_float3x3 {
+        let c = cos(angle)
+        let s = sin(angle)
+        let t = 1 - c
+        let x = axis.x, y = axis.y, z = axis.z
+        return simd_float3x3(rows: [
+            SIMD3<Float>(t*x*x + c,   t*x*y - s*z, t*x*z + s*y),
+            SIMD3<Float>(t*x*y + s*z, t*y*y + c,   t*y*z - s*x),
+            SIMD3<Float>(t*x*z - s*y, t*y*z + s*x, t*z*z + c)
+        ])
+    }
 }
 
-private final class PointerDotView: NSView {
-    var style: PointerDotStyle = .classic
+/// Editorial 3D-rolling yarn ball + classic dot + laser renderer matching CatRenderer's exact visual craft.
+public final class PointerDotView: NSView {
+    public var style: PointerDotStyle = .yarn
+    public var rollMatrix = simd_float3x3(1)
+    public var bounceSquash: CGFloat = 0
+    public var localTailPoints: [CGPoint] = []
 
-    override var isOpaque: Bool { false }
+    /// Precomputed 3D great-circle wool wrap rings grouped in 3 woven bundles (tilted planes on the unit sphere).
+    private struct YarnWrap {
+        let normal: SIMD3<Float>
+        let uAxis: SIMD3<Float>
+        let vAxis: SIMD3<Float>
+        let offset: Float      // parallel strand offset along normal (-0.32..+0.32)
+        let width: CGFloat
+        let shade: CGFloat     // 0 = warm bright strand, 1 = cozy deep golden-amber strand
+    }
 
-    override func draw(_ dirtyRect: NSRect) {
+    private static let woolWraps: [YarnWrap] = {
+        let bundleNormals: [(SIMD3<Float>, CGFloat)] = [
+            (simd_normalize(SIMD3<Float>(0.25, 0.92, 0.28)), 0.0),
+            (simd_normalize(SIMD3<Float>(0.88, -0.35, 0.32)), 0.45),
+            (simd_normalize(SIMD3<Float>(-0.55, -0.45, 0.70)), 0.85)
+        ]
+        var wraps: [YarnWrap] = []
+        for (n, baseShade) in bundleNormals {
+            let ref = abs(n.y) < 0.9 ? SIMD3<Float>(0, 1, 0) : SIMD3<Float>(1, 0, 0)
+            let u = simd_normalize(simd_cross(ref, n))
+            let v = simd_cross(n, u)
+            for off in [-0.28, 0.0, 0.28] as [Float] {
+                wraps.append(YarnWrap(
+                    normal: n,
+                    uAxis: u,
+                    vAxis: v,
+                    offset: off,
+                    width: off == 0 ? 1.55 : 1.25,
+                    shade: baseShade + (off == 0 ? 0.0 : 0.12)
+                ))
+            }
+        }
+        return wraps
+    }()
+
+    public override var isOpaque: Bool { false }
+
+    public override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.clear(bounds)
+        Self.drawPointer(
+            in: ctx,
+            center: CGPoint(x: bounds.midX, y: bounds.midY),
+            style: style,
+            rollMatrix: rollMatrix,
+            bounceSquash: bounceSquash,
+            tailPoints: localTailPoints
+        )
+    }
 
-        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+    public static func drawPointer(
+        in ctx: CGContext,
+        center: CGPoint,
+        style: PointerDotStyle,
+        rollMatrix: simd_float3x3,
+        bounceSquash: CGFloat,
+        tailPoints: [CGPoint]
+    ) {
         switch style {
         case .off:
             return
 
         case .classic:
-            // Classic catcursor.space dot: crisp #050505 circle with bright white rim + subtle drop shadow
             ctx.saveGState()
             let r: CGFloat = 5.4
             let shadowRect = CGRect(x: center.x - r - 2.4, y: center.y - r - 3.2, width: (r + 2.4) * 2, height: (r + 2.4) * 2)
@@ -102,102 +293,16 @@ private final class PointerDotView: NSView {
             ctx.restoreGState()
 
         case .yarn:
-            // Tactile miniature wound yarn ball cursor centered cleanly on the exact click hotspot!
-            ctx.saveGState()
-            let r: CGFloat = 7.4
-            let ballRect = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
-
-            // 1. Soft ambient drop shadow
-            let shadowRect = CGRect(x: center.x - r - 1.4, y: center.y - r - 2.6, width: (r + 1.4) * 2, height: (r + 1.4) * 2)
-            ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.16))
-            ctx.fillEllipse(in: shadowRect)
-
-            // 2. Cute delicate wavy yarn tail trailing gently down-right (with crisp white halo)
-            let tail = CGMutablePath()
-            tail.move(to: CGPoint(x: center.x + r * 0.55, y: center.y - r * 0.45))
-            tail.addCurve(
-                to: CGPoint(x: center.x + r + 7.2, y: center.y - r - 2.2),
-                control1: CGPoint(x: center.x + r + 2.0, y: center.y - r - 4.4),
-                control2: CGPoint(x: center.x + r + 4.4, y: center.y - r + 1.8)
+            drawEditorial3DYarnBall(
+                in: ctx,
+                center: center,
+                radius: 8.2,
+                rollMatrix: rollMatrix,
+                bounceSquash: bounceSquash,
+                tailPoints: tailPoints
             )
-            ctx.setLineCap(.round)
-            ctx.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.96))
-            ctx.setLineWidth(3.8)
-            ctx.addPath(tail)
-            ctx.strokePath()
-
-            ctx.setStrokeColor(CGColor(srgbRed: 0.88, green: 0.62, blue: 0.14, alpha: 1.0))
-            ctx.setLineWidth(1.9)
-            ctx.addPath(tail)
-            ctx.strokePath()
-
-            // 3. Crisp white outer sticker rim so yarn ball stays sharp on both dark and light windows
-            let rimRect = ballRect.insetBy(dx: -1.4, dy: -1.4)
-            ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.98))
-            ctx.fillEllipse(in: rimRect)
-
-            // 4. Clipped yarn sphere with warm golden gradient + crisscrossed wound wool strand texture!
-            ctx.saveGState()
-            ctx.addEllipse(in: ballRect)
-            ctx.clip()
-
-            let cs = CGColorSpaceCreateDeviceRGB()
-            let sphereColors: [CGColor] = [
-                CGColor(srgbRed: 0.99, green: 0.89, blue: 0.48, alpha: 1.0),
-                CGColor(srgbRed: 0.92, green: 0.70, blue: 0.21, alpha: 1.0),
-                CGColor(srgbRed: 0.74, green: 0.48, blue: 0.08, alpha: 1.0)
-            ]
-            if let grad = CGGradient(colorsSpace: cs, colors: sphereColors as CFArray, locations: [0.0, 0.58, 1.0]) {
-                ctx.drawRadialGradient(
-                    grad,
-                    startCenter: CGPoint(x: center.x - r * 0.30, y: center.y + r * 0.32),
-                    startRadius: 0.5,
-                    endCenter: center,
-                    endRadius: r * 1.15,
-                    options: [.drawsAfterEndLocation]
-                )
-            }
-
-            // Diagonal wound wool thread grooves (group A: +34 deg)
-            ctx.saveGState()
-            ctx.translateBy(x: center.x, y: center.y)
-            ctx.rotate(by: 0.58)
-            ctx.setStrokeColor(CGColor(srgbRed: 0.58, green: 0.35, blue: 0.04, alpha: 0.78))
-            ctx.setLineWidth(1.15)
-            for dy in [-3.4, 0.0, 3.4] as [CGFloat] {
-                ctx.strokeEllipse(in: CGRect(x: -r * 1.15, y: dy - 2.3, width: r * 2.3, height: 4.6))
-            }
-            ctx.restoreGState()
-
-            // Opposite wound wool thread grooves (group B: -38 deg)
-            ctx.saveGState()
-            ctx.translateBy(x: center.x, y: center.y)
-            ctx.rotate(by: -0.66)
-            ctx.setStrokeColor(CGColor(srgbRed: 0.66, green: 0.41, blue: 0.05, alpha: 0.70))
-            ctx.setLineWidth(1.1)
-            for dy in [-2.6, 2.2] as [CGFloat] {
-                ctx.strokeEllipse(in: CGRect(x: -r * 1.15, y: dy - 2.5, width: r * 2.3, height: 5.0))
-            }
-            // Silky warm highlight strand catching top-left light
-            ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.96, blue: 0.76, alpha: 0.85))
-            ctx.setLineWidth(1.0)
-            ctx.strokeEllipse(in: CGRect(x: -r * 0.95, y: 0.6, width: r * 1.9, height: 3.6))
-            ctx.restoreGState()
-
-            ctx.restoreGState()
-
-            // Subtle warm border & tiny precision center glint
-            ctx.setStrokeColor(CGColor(srgbRed: 0.68, green: 0.43, blue: 0.06, alpha: 0.65))
-            ctx.setLineWidth(0.7)
-            ctx.strokeEllipse(in: ballRect)
-
-            let coreR: CGFloat = 1.15
-            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.98, blue: 0.90, alpha: 0.92))
-            ctx.fillEllipse(in: CGRect(x: center.x - coreR, y: center.y - coreR, width: coreR * 2, height: coreR * 2))
-            ctx.restoreGState()
 
         case .laser:
-            // Playful glowing red laser pointer dot!
             ctx.saveGState()
             let cs = CGColorSpaceCreateDeviceRGB()
             let haloColors: [CGColor] = [
@@ -222,12 +327,154 @@ private final class PointerDotView: NSView {
             ctx.fillEllipse(in: dotRect)
             ctx.strokeEllipse(in: dotRect)
 
-            // Tiny bright specular core
             let cr: CGFloat = 1.9
             ctx.setFillColor(CGColor(srgbRed: 1, green: 0.92, blue: 0.92, alpha: 0.95))
             ctx.fillEllipse(in: CGRect(x: center.x - cr, y: center.y - cr, width: cr * 2, height: cr * 2))
             ctx.restoreGState()
         }
+    }
+
+    /// Renders a tactile, hand-crafted editorial 3D rolling yarn ball matching CatCursor's exact sticker aesthetic:
+    /// - Squashed soft ground shadow
+    /// - Live physics-simulated wavy trailing wool thread (with matching #F6F6F3 die-cut sticker halo)
+    /// - Crisp #F6F6F3 sticker outline + warm editorial ink contour
+    /// - Real 3D rotated spherical wool-wrap curves that visibly roll in 3D as you move the mouse!
+    public static func drawEditorial3DYarnBall(
+        in ctx: CGContext,
+        center: CGPoint,
+        radius r: CGFloat,
+        rollMatrix: simd_float3x3,
+        bounceSquash: CGFloat,
+        tailPoints: [CGPoint]
+    ) {
+        ctx.saveGState()
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+
+        let sx = 1.0 + bounceSquash
+        let sy = max(0.74, 1.0 - bounceSquash * 0.85)
+        let stickerCol = CGColor(srgbRed: 0.965, green: 0.965, blue: 0.953, alpha: 1.0) // #F6F6F3 matching cat sticker!
+        let softEdgeCol = CGColor(srgbRed: 0.66, green: 0.44, blue: 0.08, alpha: 0.42)
+        let woolMain = CGColor(srgbRed: 0.914, green: 0.710, blue: 0.227, alpha: 1.0)   // CatTheme.amber #E9B53A
+
+        // 1. Soft squashed ground shadow directly beneath the rolling ball
+        let shW = (r + 1.4) * sx
+        let shH = (r * 0.46)
+        ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.13))
+        ctx.fillEllipse(in: CGRect(x: center.x - shW, y: center.y - r - 2.4, width: shW * 2, height: shH * 2))
+
+        // 2. Soft S-curved trailing physics wool thread (matching #F6F6F3 sticker halo + warm wool thread — NO heavy black border!)
+        if tailPoints.count >= 3 {
+            let threadPath = CGMutablePath()
+            threadPath.move(to: tailPoints[0])
+            for i in 1..<(tailPoints.count - 1) {
+                let mid = CGPoint(
+                    x: (tailPoints[i].x + tailPoints[i + 1].x) * 0.5,
+                    y: (tailPoints[i].y + tailPoints[i + 1].y) * 0.5
+                )
+                threadPath.addQuadCurve(to: mid, control: tailPoints[i])
+            }
+            if let last = tailPoints.last {
+                threadPath.addLine(to: last)
+            }
+
+            ctx.setStrokeColor(stickerCol)
+            ctx.setLineWidth(3.6)
+            ctx.addPath(threadPath)
+            ctx.strokePath()
+
+            ctx.setStrokeColor(woolMain)
+            ctx.setLineWidth(1.45)
+            ctx.addPath(threadPath)
+            ctx.strokePath()
+        }
+
+        // Apply elastic squash-and-stretch around ball center
+        ctx.translateBy(x: center.x, y: center.y)
+        ctx.scaleBy(x: sx, y: sy)
+
+        let ballRect = CGRect(x: -r, y: -r, width: r * 2, height: r * 2)
+
+        // 3. Matching #F6F6F3 die-cut white sticker rim (identical to CatRenderer!)
+        ctx.setFillColor(stickerCol)
+        ctx.fillEllipse(in: ballRect.insetBy(dx: -2.3, dy: -2.3))
+
+        // 4. Flat editorial base wool fill (soft warm cream-gold with gentle top-left daylight lift)
+        ctx.saveGState()
+        ctx.addEllipse(in: ballRect)
+        ctx.clip()
+
+        ctx.setFillColor(woolMain)
+        ctx.fill(ballRect)
+
+        // Gentle cel-shaded bottom-right shadow crescent
+        ctx.setFillColor(CGColor(srgbRed: 0.78, green: 0.54, blue: 0.11, alpha: 0.45))
+        ctx.fillEllipse(in: CGRect(x: -r * 0.72, y: -r * 1.24, width: r * 2.1, height: r * 1.85))
+        ctx.setFillColor(woolMain)
+        ctx.fillEllipse(in: CGRect(x: -r * 1.14, y: -r * 0.76, width: r * 1.96, height: r * 1.94))
+
+        // Soft warm daylight highlight lobe top-left
+        ctx.setFillColor(CGColor(srgbRed: 0.99, green: 0.89, blue: 0.54, alpha: 0.62))
+        ctx.fillEllipse(in: CGRect(x: -r * 0.76, y: r * 0.08, width: r * 1.02, height: r * 0.80))
+
+        // 5. True 3D projected rolling wool-wrap curves!
+        let samples = 28
+        for wrap in woolWraps {
+            let circleRadius = sqrt(max(0.05, 1.0 - wrap.offset * wrap.offset))
+            var frontRun: [CGPoint] = []
+            frontRun.reserveCapacity(samples)
+
+            func flushRun() {
+                guard frontRun.count >= 2 else {
+                    frontRun.removeAll(keepingCapacity: true)
+                    return
+                }
+                let path = CGMutablePath()
+                path.move(to: frontRun[0])
+                for pt in frontRun.dropFirst() {
+                    path.addLine(to: pt)
+                }
+
+                // Soft warm terracotta-ochre wool grooves (no muddy black strokes!)
+                let grooveAlpha = 0.42 + wrap.shade * 0.22
+                ctx.setStrokeColor(CGColor(srgbRed: 0.56, green: 0.34, blue: 0.05, alpha: grooveAlpha))
+                ctx.setLineWidth(wrap.width * 0.88)
+                ctx.addPath(path)
+                ctx.strokePath()
+
+                if wrap.offset == 0 {
+                    ctx.saveGState()
+                    ctx.translateBy(x: -0.5, y: 0.55)
+                    ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.95, blue: 0.76, alpha: 0.52))
+                    ctx.setLineWidth(0.75)
+                    ctx.addPath(path)
+                    ctx.strokePath()
+                    ctx.restoreGState()
+                }
+                frontRun.removeAll(keepingCapacity: true)
+            }
+
+            for i in 0...samples {
+                let theta = Float(i) / Float(samples) * Float.pi * 2.0
+                let localP = wrap.normal * wrap.offset + (wrap.uAxis * cos(theta) + wrap.vAxis * sin(theta)) * circleRadius
+                let worldP = rollMatrix * localP
+                if worldP.z >= -0.08 {
+                    frontRun.append(CGPoint(x: CGFloat(worldP.x) * r, y: CGFloat(worldP.y) * r))
+                } else {
+                    flushRun()
+                }
+            }
+            flushRun()
+        }
+
+        ctx.restoreGState()
+
+        // 6. Whisper-soft warm contour (matches CatRenderer's subtle rim — ZERO heavy black magnifying-glass border!)
+        ctx.setStrokeColor(softEdgeCol)
+        ctx.setLineWidth(0.75)
+        ctx.strokeEllipse(in: ballRect)
+
+        ctx.restoreGState()
     }
 }
 
