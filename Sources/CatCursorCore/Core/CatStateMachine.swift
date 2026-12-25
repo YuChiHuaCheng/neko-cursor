@@ -87,12 +87,21 @@ public final class CatStateMachine: @unchecked Sendable {
     /// Computed target body center after applying paw-hotspot alignment & follow-mode offset.
     public private(set) var targetPosition: CGPoint
 
+    public enum HeldMouseButton: Equatable, Sendable {
+        case left
+        case right
+    }
+
     public private(set) var yaw: Double = CatStateMachine.canonicalRestYaw
     public private(set) var targetYaw: Double = CatStateMachine.canonicalRestYaw
     public private(set) var currentClip: CatClip = .idle
     public private(set) var clipTime: Double = 0.0
     public private(set) var idleDuration: Double = 0.0
     public private(set) var isDragging: Bool = false
+    /// Currently held mouse button (left or right), if any.
+    public private(set) var heldButton: HeldMouseButton? = nil
+    /// True while the cat is pinning a target under its left/right paw (stationary hold or active drag).
+    public var isHoldingTarget: Bool { isHoldingInPlace || isDragging }
 
     /// True while the cat is planted in place turning its head left-right tracking an oscillating cursor.
     public private(set) var isFascinatedTracking: Bool = false
@@ -145,10 +154,14 @@ public final class CatStateMachine: @unchecked Sendable {
     private var fascinatedStillTimer: Double = 0.0
     private var fascinatedNoReverseTimer: Double = 0.0
 
-    // Left-button drag tracking
-    private var isLeftMouseDown: Bool = false
-    private var leftDownPointer: CGPoint = .zero
+    // Left & right button press-hold & Scheme A drag tracking
+    private var heldDownPointer: CGPoint = .zero
+    private var isHoldingInPlace: Bool = false
+    private var holdTime: Double = 0.0
+    private var dragSide: Double = 1.0
     private var dragSpeed: Double = 0.0
+    private var dragFastBlend: Double = 0.0
+    private var dragEffort: Double = 0.0
 
     // Physics-based 3-stage 3D scroll roll state
     private var rollStage: RollStage = .inactive
@@ -207,49 +220,98 @@ public final class CatStateMachine: @unchecked Sendable {
 
     public func handleLeftClick(at point: CGPoint? = nil) {
         if let point { pointerPosition = point }
-        isLeftMouseDown = true
-        leftDownPointer = pointerPosition
-        isDragging = false
-        triggerClickAction(clip: .leftPaw, intensity: 0.72)
+        beginButtonHold(.left, at: pointerPosition, clip: .leftPaw, intensity: 0.72)
     }
 
     public func handleLeftDrag(to point: CGPoint) {
+        handleButtonDrag(.left, to: point)
+    }
+
+    public func handleLeftUp() {
+        releaseButtonHold(.left)
+    }
+
+    public func handleRightClick(at point: CGPoint? = nil) {
+        if let point { pointerPosition = point }
+        beginButtonHold(.right, at: pointerPosition, clip: .rightPaw, intensity: 0.88)
+    }
+
+    public func handleRightDrag(to point: CGPoint) {
+        handleButtonDrag(.right, to: point)
+    }
+
+    public func handleRightUp() {
+        releaseButtonHold(.right)
+    }
+
+    private func beginButtonHold(_ button: HeldMouseButton, at point: CGPoint, clip: CatClip, intensity: Float) {
+        heldButton = button
+        heldDownPointer = point
+        isDragging = false
+        isHoldingInPlace = false
+        holdTime = 0.0
+        dragSide = (button == .left) ? 1.0 : -1.0
+        dragFastBlend = 0.0
+        dragEffort = 0.0
+        triggerClickAction(clip: clip, intensity: intensity)
+    }
+
+    private func handleButtonDrag(_ button: HeldMouseButton, to point: CGPoint) {
         pointerPosition = point
         idleDuration = 0
         isDrowsySitting = false
         isFascinatedTracking = false
         isPouncing = false
-        pendingClick = nil
         perchState = .none
 
-        if !isLeftMouseDown {
-            isLeftMouseDown = true
-            leftDownPointer = point
+        if heldButton != button {
+            heldButton = button
+            heldDownPointer = point
+            dragSide = (button == .left) ? 1.0 : -1.0
         }
 
-        let dragDist = hypot(Double(point.x - leftDownPointer.x), Double(point.y - leftDownPointer.y))
-        if !isDragging && dragDist >= 6.0 {
+        let dragDist = hypot(Double(point.x - heldDownPointer.x), Double(point.y - heldDownPointer.y))
+        if !isDragging && dragDist >= 5.0 {
+            pendingClick = nil
             isDragging = true
+            isHoldingInPlace = false
             activeOneShot = nil
             stopRollImmediately()
-            switchClip(to: .drag, blendDuration: 0.06)
+            dragSide = (button == .left) ? 1.0 : -1.0
+            dragFastBlend = 0.0
+            switchClip(to: .drag, blendDuration: 0.07)
         }
     }
 
-    public func handleLeftUp() {
-        isLeftMouseDown = false
+    private func releaseButtonHold(_ button: HeldMouseButton) {
+        guard heldButton == button || (button == .left && isDragging && dragSide > 0) || (button == .right && isDragging && dragSide < 0) else {
+            return
+        }
+        heldButton = nil
+
         if isDragging {
             isDragging = false
             dragSpeed = 0
+            dragFastBlend = 0
+            dragEffort = 0
             perchState = .none
             if currentClip == .drag {
-                switchClip(to: .idle)
+                switchClip(to: .idle, blendDuration: 0.14)
+            }
+            return
+        }
+
+        if isHoldingInPlace {
+            isHoldingInPlace = false
+            holdTime = 0.0
+            if let oneShot = activeOneShot, oneShot == .leftPaw || oneShot == .rightPaw {
+                // Smoothly resume from the paw-lift phase (`0.55 -> 1.00`) so the cat visibly lets go!
+                previousPose = lastEvaluatedPose
+                blendProgress = 0.0
+                activeBlendDuration = 0.06
+                clipTime = max(clipTime, 0.55 * oneShot.duration)
             }
         }
-    }
-
-    public func handleRightClick() {
-        triggerClickAction(clip: .rightPaw, intensity: 0.88)
     }
 
     public func handleMiddleClick() {
@@ -711,7 +773,24 @@ public final class CatStateMachine: @unchecked Sendable {
         )
 
         if isDragging {
-            dragSpeed += (rawPointerSpeed - dragSpeed) * (1.0 - exp(-14.0 * dt))
+            dragSpeed += (rawPointerSpeed - dragSpeed) * (1.0 - exp(-12.0 * dt))
+            // Scheme A: gentle low-speed drag stays single-paw; faster / broad drag transitions smoothly to two-paw haul!
+            let targetFast: Double
+            if dragSpeed >= 240.0 {
+                targetFast = min(1.0, (dragSpeed - 220.0) / 260.0)
+            } else if dragSpeed < 120.0 {
+                targetFast = 0.0
+            } else {
+                targetFast = dragFastBlend
+            }
+            let fastRate = targetFast > dragFastBlend ? 6.5 : 4.2
+            dragFastBlend += (targetFast - dragFastBlend) * (1.0 - exp(-fastRate * dt))
+
+            let targetEffort = min(1.0, max(0.0, (dragSpeed - 150.0) / 420.0))
+            dragEffort += (targetEffort - dragEffort) * (1.0 - exp(-7.5 * dt))
+        } else {
+            dragFastBlend *= exp(-12.0 * dt)
+            dragEffort *= exp(-12.0 * dt)
         }
 
         // Walk vs Run hysteresis
@@ -779,6 +858,26 @@ public final class CatStateMachine: @unchecked Sendable {
 
         clipTime += dt * playbackRate
 
+        // Pause single-paw strike at the exact press-down contact (`q = 0.50`) while left/right mouse button stays held!
+        if !isDragging,
+           let oneShot = activeOneShot,
+           let button = heldButton,
+           (oneShot == .leftPaw && button == .left) || (oneShot == .rightPaw && button == .right)
+        {
+            let holdThreshold = 0.50 * oneShot.duration
+            if clipTime >= holdThreshold {
+                clipTime = holdThreshold
+                if !isHoldingInPlace {
+                    isHoldingInPlace = true
+                    holdTime = 0.0
+                }
+                holdTime += dt
+            }
+        } else if isHoldingInPlace {
+            isHoldingInPlace = false
+            holdTime = 0.0
+        }
+
         // Priority arbitration: Drag > PendingClick > One-Shot > Scroll Roll > Fascinated Watch > Perch Walk > Busy > Locomotion/Idle
         if isDragging {
             if currentClip != .drag { switchClip(to: .drag) }
@@ -820,6 +919,22 @@ public final class CatStateMachine: @unchecked Sendable {
                 angle: rollAngle,
                 curl: rollCurl,
                 landingBounce: rollLandingBounce
+            )
+        } else if isHoldingInPlace && (currentClip == .leftPaw || currentClip == .rightPaw) {
+            progress = 0.50
+            let side: Double = (currentClip == .leftPaw) ? 1.0 : -1.0
+            let strikePose = CatAnimations.evaluate(clip: currentClip, progress: 0.50, yaw: yaw, ambientTime: clock)
+            let holdPose = CatAnimations.evaluatePawHold(side: side, yaw: yaw, ambientTime: clock)
+            rawPose = CatAnimations.blend(strikePose, holdPose, weight: min(1.0, holdTime / 0.12))
+        } else if currentClip == .drag {
+            progress = clipTime / max(0.01, currentClip.duration)
+            rawPose = CatAnimations.evaluateSchemeADrag(
+                progress: progress,
+                yaw: yaw,
+                side: dragSide,
+                fastBlend: dragFastBlend,
+                pullEffort: dragEffort,
+                ambientTime: clock
             )
         } else {
             progress = clipTime / max(0.01, currentClip.duration)

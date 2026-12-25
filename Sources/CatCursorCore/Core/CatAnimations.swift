@@ -814,6 +814,29 @@ public enum CatAnimations {
         evalSinglePaw(q, yaw: yaw, side: -1.0)
     }
 
+    /// Evaluates a living, breathing single-paw press-and-hold pose anchored exactly at the `q = 0.50`
+    /// contact phase of `leftPaw` (`side > 0`) or `rightPaw` (`side < 0`), so holding a mouse button
+    /// pins the cat's paw firmly on the target with gentle breathing and focused ear/tail micro-motion.
+    public static func evaluatePawHold(side: Double, yaw: Double, ambientTime: Double) -> CatPose {
+        var p = evalSinglePaw(0.50, yaw: yaw, side: side)
+        p.fx.impactL = 0
+        p.fx.impactR = 0
+        let breath = 0.5 - 0.5 * cos(ambientTime * 2.4)
+        let sway = sin(ambientTime * 1.9)
+        p.chest.y += 0.65 * breath
+        p.pelvis.y += 0.35 * breath
+        p.head.y += 0.8 * breath
+        p.head.pitch += 2.0 * deg + 1.2 * deg * breath
+        p.earL.pitch += 3.5 * deg
+        p.earR.pitch += 3.5 * deg
+        p.tail.side += 9.0 * deg * sway
+        p.tail.curlSide += 16.0 * deg * sin(ambientTime * 1.9 - 0.6)
+        // Occasional natural blink even while holding down a button
+        let blinkCycle = frac(ambientTime / 4.2)
+        p.eyes.open = 1.0 - bump(blinkCycle, 0.72, 0.032)
+        return p
+    }
+
     // MARK: - 11. Both Paws (`Mq` + `xq`)
 
     private static let bothPawsSeq: HermiteSequence = {
@@ -1235,6 +1258,71 @@ public enum CatAnimations {
         walk.legBL.z -= 5.0
         walk.legBR.z -= 5.0
         return walk
+    }
+
+    /// Scheme A seamless drag: smoothly transitions from a nimble single-paw pressed slide (`fastBlend = 0`)
+    /// matching the exact held button's paw into a full two-paw heavy-haul clutch (`fastBlend = 1`) as drag speed increases,
+    /// with subtle push/pull weight transfer (`pullEffort`).
+    public static func evaluateSchemeADrag(
+        progress rawQ: Double,
+        yaw: Double,
+        side: Double,
+        fastBlend rawFast: Double,
+        pullEffort rawEffort: Double,
+        ambientTime: Double
+    ) -> CatPose {
+        let q = frac(rawQ)
+        let fast = clamp(rawFast, 0.0, 1.0)
+        let effort = clamp(rawEffort, 0.0, 1.0)
+
+        // 1. Single-paw pressed slide: keep the active paw firmly pinned on the cursor while the
+        //    other 3 legs take nimble scooting steps!
+        var single = evalWalk(q)
+        let holdBase = evaluatePawHold(side: side, yaw: yaw, ambientTime: ambientTime)
+
+        single.pelvis.x = mix(single.pelvis.x, holdBase.pelvis.x, 0.55)
+        single.pelvis.y = mix(single.pelvis.y, holdBase.pelvis.y - 1.5, 0.72)
+        single.pelvis.z = mix(single.pelvis.z, holdBase.pelvis.z - 2.0, 0.65)
+        single.chest.x = mix(single.chest.x, holdBase.chest.x, 0.78)
+        single.chest.y = mix(single.chest.y, holdBase.chest.y - 1.2, 0.86)
+        single.chest.z = mix(single.chest.z, holdBase.chest.z, 0.82)
+        single.chest.roll = mix(single.chest.roll, holdBase.chest.roll, 0.75)
+        single.head.x = mix(single.head.x, holdBase.head.x, 0.82)
+        single.head.y = mix(single.head.y, holdBase.head.y - 1.0, 0.86)
+        single.head.z = mix(single.head.z, holdBase.head.z, 0.82)
+        single.head.yaw = mix(single.head.yaw, holdBase.head.yaw, 0.75)
+        single.head.pitch = mix(single.head.pitch, holdBase.head.pitch, 0.82)
+        single.head.roll = mix(single.head.roll, holdBase.head.roll, 0.75)
+        single.earL = holdBase.earL
+        single.earR = holdBase.earR
+        single.tail.lift = mix(single.tail.lift, 64.0 * deg, 0.75)
+        single.tail.curlUp = mix(single.tail.curlUp, 38.0 * deg, 0.75)
+        if side > 0 {
+            single.legFL = CatPose.LegTarget(x: pawReachX, y: 0, z: pawReachZ, curl: 0)
+            single.legFR.z = min(single.legFR.z, 19.0)
+        } else {
+            single.legFR = CatPose.LegTarget(x: -pawReachX, y: 0, z: pawReachZ, curl: 0)
+            single.legFL.z = min(single.legFL.z, 19.0)
+        }
+        single.legBL.z -= 3.5
+        single.legBR.z -= 3.5
+
+        // 2. Two-paw heavy haul (`evalDrag`)
+        let twoPaw = evalDrag(q)
+        var blended = CatPose.lerp(single, twoPaw, t: fast)
+
+        // 3. Subtle heavy-haul / tug effort (lower haunches, slight backward lean, subtle airplane ears)
+        if effort > 0.01 {
+            blended.pelvis.y -= 2.0 * effort
+            blended.pelvis.z -= 1.8 * effort
+            blended.chest.y -= 0.8 * effort
+            blended.head.pitch -= 2.5 * deg * effort
+            blended.earL.pitch += 6.0 * deg * effort
+            blended.earR.pitch += 6.0 * deg * effort
+            blended.earL.splay += 5.0 * deg * effort
+            blended.earR.splay += 5.0 * deg * effort
+        }
+        return blended
     }
 
     // MARK: - 15. Meow (`wA` + `f` / `scream` + `rA`)

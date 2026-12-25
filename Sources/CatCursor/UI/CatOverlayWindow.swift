@@ -18,6 +18,8 @@ public final class PointerDotWindow {
     private var angularVel = SIMD3<Float>(0, 0, 0)
     private var bouncePhase: Double = 0
     private var bounceAmp: Double = 0
+    private var holdSquash: Double = 0
+    private var wasHeld: Bool = false
     private var tailNodes: [CGPoint] = []
 
     public init() {
@@ -63,7 +65,7 @@ public final class PointerDotWindow {
         angularVel += SIMD3<Float>(Float.random(in: -5.5...5.5), Float.random(in: -6.5...6.5), Float.random(in: -2.0...2.0))
     }
 
-    public func update(pointerScreenPos: CGPoint, style: PointerDotStyle, enabled: Bool, dt: Double = 1.0 / 60.0) {
+    public func update(pointerScreenPos: CGPoint, style: PointerDotStyle, enabled: Bool, isHeld: Bool = false, dt: Double = 1.0 / 60.0) {
         guard enabled, style != .off else {
             hide()
             return
@@ -82,9 +84,17 @@ public final class PointerDotWindow {
         dotView.style = style
 
         if style == .yarn {
-            stepYarnPhysics(pointer: pointerScreenPos, dt: clampedDt)
+            // Release spring-back pop when the cat lifts its paw off the yarn ball!
+            if wasHeld && !isHeld {
+                triggerClickBounce(intensity: 0.45)
+            }
+            wasHeld = isHeld
+            let targetHold: Double = isHeld ? 0.14 : 0.0
+            holdSquash += (targetHold - holdSquash) * (1.0 - exp(-18.0 * clampedDt))
+
+            stepYarnPhysics(pointer: pointerScreenPos, isHeld: isHeld, dt: clampedDt)
             dotView.rollMatrix = rollMatrix
-            dotView.bounceSquash = CGFloat(bounceAmp * sin(bouncePhase * 28.0))
+            dotView.bounceSquash = CGFloat(bounceAmp * sin(bouncePhase * 28.0) - holdSquash)
             // Convert global screen tail nodes into local view coordinates centered at (midX, midY)
             let center = CGPoint(x: windowSize * 0.5, y: windowSize * 0.5)
             dotView.localTailPoints = tailNodes.map { pt in
@@ -94,6 +104,8 @@ public final class PointerDotWindow {
                 )
             }
             needsRedraw = true
+        } else {
+            wasHeld = isHeld
         }
 
         if needsRedraw {
@@ -106,7 +118,7 @@ public final class PointerDotWindow {
         }
     }
 
-    private func stepYarnPhysics(pointer: CGPoint, dt: Double) {
+    private func stepYarnPhysics(pointer: CGPoint, isHeld: Bool, dt: Double) {
         let ballRadius: Float = 8.4
 
         if let prev = lastPointerPos {
@@ -114,19 +126,18 @@ public final class PointerDotWindow {
             let dy = Float(pointer.y - prev.y)
             let dist = hypot(dx, dy)
             if dist > 0.05 {
-                // True no-slip 3D sphere rolling:
-                // moving +X rolls around +Y axis; moving +Y (up in AppKit) rolls around -X axis!
-                let angle = min(1.2, dist / ballRadius)
+                // Under the cat's paw, the yarn ball slides with light rolling friction (~35% roll)
+                let rollFactor: Float = isHeld ? 0.35 : 1.0
+                let angle = min(1.2, (dist / ballRadius) * rollFactor)
                 let axis = simd_normalize(SIMD3<Float>(-dy, dx, 0.0))
                 let deltaRot = Self.rotationMatrix(axis: axis, angle: angle)
                 rollMatrix = deltaRot * rollMatrix
-                // Carry slight rotational inertia so the yarn ball finishes rolling naturally on stop
                 let instOmega = axis * Float(min(22.0, Double(angle) / dt))
                 angularVel = angularVel * 0.55 + instOmega * 0.45
             } else {
-                // Soft rotational coasting & damping when stopped
+                // Pin rotation quickly when pressed under a paw; otherwise coast smoothly
                 let speed = simd_length(angularVel)
-                if speed > 0.08 {
+                if !isHeld && speed > 0.08 {
                     let axis = angularVel / speed
                     rollMatrix = Self.rotationMatrix(axis: axis, angle: speed * Float(dt)) * rollMatrix
                     angularVel *= Float(exp(-10.5 * dt))

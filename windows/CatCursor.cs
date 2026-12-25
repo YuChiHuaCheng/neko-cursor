@@ -607,7 +607,9 @@ namespace CatCursorWin
 
         private const int WH_MOUSE_LL = 14;
         private const int WM_LBUTTONDOWN = 0x0201;
+        private const int WM_LBUTTONUP = 0x0202;
         private const int WM_RBUTTONDOWN = 0x0204;
+        private const int WM_RBUTTONUP = 0x0205;
         private const int WM_MBUTTONDOWN = 0x0207;
         private const int WM_MOUSEWHEEL = 0x020A;
 
@@ -658,6 +660,9 @@ namespace CatCursorWin
 
         private Point _lastMouse;
         private int _lastDirX = 0;
+        private int _heldButton = 0; // 0 = none, 1 = left, 2 = right
+        private Point _holdDownPoint;
+        private bool _isDragging = false;
         private readonly List<double> _shakeFlips = new List<double>();
         private double _shakePeakSpeed = 0;
         private DateTime? _reminderAt = null;
@@ -844,8 +849,28 @@ namespace CatCursorWin
             if (nCode >= 0 && _enabled)
             {
                 int msg = wParam.ToInt32();
-                if (msg == WM_LBUTTONDOWN) TriggerState(CatState.LeftPaw, 0.34f);
-                else if (msg == WM_RBUTTONDOWN) TriggerState(CatState.RightPaw, 0.34f);
+                if (msg == WM_LBUTTONDOWN)
+                {
+                    _heldButton = 1;
+                    _holdDownPoint = Cursor.Position;
+                    _isDragging = false;
+                    TriggerState(CatState.LeftPaw, 0.34f);
+                }
+                else if (msg == WM_LBUTTONUP)
+                {
+                    if (_heldButton == 1) { _heldButton = 0; _isDragging = false; }
+                }
+                else if (msg == WM_RBUTTONDOWN)
+                {
+                    _heldButton = 2;
+                    _holdDownPoint = Cursor.Position;
+                    _isDragging = false;
+                    TriggerState(CatState.RightPaw, 0.34f);
+                }
+                else if (msg == WM_RBUTTONUP)
+                {
+                    if (_heldButton == 2) { _heldButton = 0; _isDragging = false; }
+                }
                 else if (msg == WM_MBUTTONDOWN) TriggerState(CatState.BothPaws, 0.45f);
                 else if (msg == WM_MOUSEWHEEL)
                 {
@@ -963,6 +988,32 @@ namespace CatCursorWin
                     while (diff > Math.PI) diff -= (float)(2 * Math.PI);
                     while (diff < -Math.PI) diff += (float)(2 * Math.PI);
                     _yaw += diff * Math.Min(1f, dt * 14f);
+                }
+            }
+
+            if (_heldButton != 0)
+            {
+                float hdx = mouse.X - _holdDownPoint.X;
+                float hdy = mouse.Y - _holdDownPoint.Y;
+                if (!_isDragging && (hdx * hdx + hdy * hdy) >= 36f)
+                {
+                    _isDragging = true;
+                }
+                if (_isDragging)
+                {
+                    // Scheme A: slow drag keeps the single held paw pressed; fast drag uses both paws!
+                    bool fastDrag = (mDist / dt) > 260f;
+                    _state = fastDrag ? CatState.BothPaws : (_heldButton == 1 ? CatState.LeftPaw : CatState.RightPaw);
+                    _gaitPhase += dt * (fastDrag ? 16f : 11f);
+                    _stateTimer = 0f;
+                    _stateDuration = 0.25f;
+                    _idleSec = 0f;
+                }
+                else if (_state == CatState.LeftPaw || _state == CatState.RightPaw)
+                {
+                    // Hold the paw down until button release!
+                    _stateTimer = Math.Min(_stateTimer, _stateDuration * 0.6f);
+                    _idleSec = 0f;
                 }
             }
 

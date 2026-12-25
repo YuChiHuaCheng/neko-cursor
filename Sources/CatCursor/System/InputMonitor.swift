@@ -7,7 +7,9 @@ public final class InputMonitor {
     public var onLeftClick: ((CGPoint) -> Void)?
     public var onLeftDrag: ((CGPoint) -> Void)?
     public var onLeftUp: (() -> Void)?
-    public var onRightClick: (() -> Void)?
+    public var onRightClick: ((CGPoint) -> Void)?
+    public var onRightDrag: ((CGPoint) -> Void)?
+    public var onRightUp: (() -> Void)?
     public var onMiddleClick: (() -> Void)?
     public var onScroll: ((Double, Double, Bool, Bool) -> Void)?
     public var onTogglePauseHotkey: (() -> Void)?
@@ -37,6 +39,8 @@ public final class InputMonitor {
             .leftMouseDragged,
             .leftMouseUp,
             .rightMouseDown,
+            .rightMouseDragged,
+            .rightMouseUp,
             .otherMouseDown,
             .scrollWheel
         ]
@@ -82,7 +86,11 @@ public final class InputMonitor {
         case .leftMouseUp:
             onLeftUp?()
         case .rightMouseDown:
-            onRightClick?()
+            onRightClick?(NSEvent.mouseLocation)
+        case .rightMouseDragged:
+            onRightDrag?(NSEvent.mouseLocation)
+        case .rightMouseUp:
+            onRightUp?()
         case .otherMouseDown:
             onMiddleClick?()
         case .scrollWheel:

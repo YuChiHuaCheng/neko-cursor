@@ -164,10 +164,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.stateMachine.handleLeftUp()
         }
-        inputMonitor.onRightClick = { [weak self] in
+        inputMonitor.onRightClick = { [weak self] point in
             guard let self, self.settings.isEnabled else { return }
-            self.stateMachine.handleRightClick()
+            self.stateMachine.handleRightClick(at: point)
             self.pointerDotWindow.triggerClickBounce(intensity: 0.9)
+        }
+        inputMonitor.onRightDrag = { [weak self] point in
+            guard let self, self.settings.isEnabled else { return }
+            self.stateMachine.handleRightDrag(to: point)
+        }
+        inputMonitor.onRightUp = { [weak self] in
+            guard let self else { return }
+            self.stateMachine.handleRightUp()
         }
         inputMonitor.onMiddleClick = { [weak self] in
             guard let self, self.settings.isEnabled else { return }
@@ -252,9 +260,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let pointer = NSEvent.mouseLocation
         let ppu = CatOverlayWindow.basePixelsPerUnit * settings.sizeScale
 
-        // Safety fallback: if a global leftMouseUp occurred over a secure window, exit drag cleanly
-        if stateMachine.isDragging && (NSEvent.pressedMouseButtons & 1) == 0 {
+        // Safety fallback: if a global mouseUp occurred over a secure window/menu, release held paws cleanly
+        let pressedButtons = NSEvent.pressedMouseButtons
+        if (stateMachine.heldButton == .left || stateMachine.isDragging) && (pressedButtons & 1) == 0 && stateMachine.heldButton != .right {
             stateMachine.handleLeftUp()
+        }
+        if stateMachine.heldButton == .right && (pressedButtons & 2) == 0 {
+            stateMachine.handleRightUp()
         }
 
         stateMachine.updatePointer(
@@ -288,6 +300,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             pointerScreenPos: pointer,
             style: settings.pointerDotStyle,
             enabled: settings.isEnabled,
+            isHeld: stateMachine.isHoldingTarget,
             dt: dt
         )
     }
