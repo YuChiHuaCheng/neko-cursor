@@ -39,7 +39,7 @@ public struct WhiteMarkingSpec: Codable, Equatable, Sendable {
     }
 }
 
-/// Optional accent patches for Calico (三花), Siamese/Ragdoll (重点色), Cow (奶牛斑), or odd-colored ears/tail tip.
+/// Optional accent patches for Calico (三花), Siamese/Ragdoll (重点色), Cow (奶牛斑), Xianchan (衔蝉), or odd-colored ears/tail tip.
 public struct PatchMarkingSpec: Codable, Equatable, Sendable {
     public var earLeftHex: String?
     public var earRightHex: String?
@@ -50,6 +50,11 @@ public struct PatchMarkingSpec: Codable, Equatable, Sendable {
     public var cheekPatchHex: String?
     /// `"left"`, `"right"`, or `"both"`
     public var cheekPatchSide: String?
+    /// Optional Xianchan (衔蝉) / mustache smudge hugging the upper lip/mouth over a white muzzle.
+    public var mouthPatchHex: String?
+    public var mouthPatchScale: Double?
+    /// Optional dainty nose tip accent color (e.g. terracotta pink `"#C26B56"`).
+    public var noseHex: String?
 
     public init(
         earLeftHex: String? = nil,
@@ -59,7 +64,10 @@ public struct PatchMarkingSpec: Codable, Equatable, Sendable {
         tailTipHex: String? = nil,
         saddleHex: String? = nil,
         cheekPatchHex: String? = nil,
-        cheekPatchSide: String? = "left"
+        cheekPatchSide: String? = "left",
+        mouthPatchHex: String? = nil,
+        mouthPatchScale: Double? = 1.0,
+        noseHex: String? = nil
     ) {
         self.earLeftHex = earLeftHex
         self.earRightHex = earRightHex
@@ -69,6 +77,9 @@ public struct PatchMarkingSpec: Codable, Equatable, Sendable {
         self.saddleHex = saddleHex
         self.cheekPatchHex = cheekPatchHex
         self.cheekPatchSide = cheekPatchSide
+        self.mouthPatchHex = mouthPatchHex
+        self.mouthPatchScale = mouthPatchScale
+        self.noseHex = noseHex
     }
 }
 

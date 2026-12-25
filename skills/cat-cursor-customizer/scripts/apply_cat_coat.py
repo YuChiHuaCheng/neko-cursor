@@ -95,6 +95,9 @@ def sanitize_profile(raw: dict) -> dict:
             "saddleHex": norm_hex(pt.get("saddleHex"), None),
             "cheekPatchHex": norm_hex(pt.get("cheekPatchHex"), None),
             "cheekPatchSide": side,
+            "mouthPatchHex": norm_hex(pt.get("mouthPatchHex"), None),
+            "mouthPatchScale": round(clamp_float(pt.get("mouthPatchScale"), 0.5, 1.6, 1.0), 2),
+            "noseHex": norm_hex(pt.get("noseHex"), None),
         }
 
     return profile

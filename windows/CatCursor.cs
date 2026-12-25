@@ -42,6 +42,9 @@ namespace CatCursorWin
         public string saddleHex;
         public string cheekPatchHex;
         public string cheekPatchSide = "left";
+        public string mouthPatchHex;
+        public double mouthPatchScale = 1.0;
+        public string noseHex;
     }
 
     internal class CustomCatProfile
@@ -344,6 +347,26 @@ namespace CatCursorWin
                 float sep = 6.2f;
                 DrawSingleEye(g, headOffX - sep + eyeShiftX, eyeY, eyeL, lid, pupil, sleeping, happy, dizzy, pawHit, t, -1f);
                 DrawSingleEye(g, headOffX + sep + eyeShiftX, eyeY, eyeR, lid, pupil, sleeping, happy, dizzy, pawHit, t, 1f);
+
+                if (!meowing && coat.patches != null)
+                {
+                    float ms = (float)Math.Max(0.5, Math.Min(1.6, coat.patches.mouthPatchScale <= 0 ? 1.0 : coat.patches.mouthPatchScale));
+                    float mx = headOffX + eyeShiftX;
+                    float my = eyeY + 5.8f;
+                    if (!string.IsNullOrEmpty(coat.patches.mouthPatchHex))
+                    {
+                        using (var xcb = new SolidBrush(BuiltInCoats.ParseHex(coat.patches.mouthPatchHex, rim)))
+                        {
+                            g.FillEllipse(xcb, mx - 3.6f * ms, my - 1.2f * ms, 3.8f * ms, 2.6f * ms);
+                            g.FillEllipse(xcb, mx - 0.2f * ms, my - 1.0f * ms, 4.4f * ms, 2.8f * ms);
+                        }
+                    }
+                    if (!string.IsNullOrEmpty(coat.patches.noseHex))
+                    {
+                        using (var nb = new SolidBrush(BuiltInCoats.ParseHex(coat.patches.noseHex, mouthCol)))
+                            g.FillEllipse(nb, mx - 1.8f * ms, my - 2.3f * ms, 3.6f * ms, 2.2f * ms);
+                    }
+                }
 
                 if (meowing)
                 {

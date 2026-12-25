@@ -1174,8 +1174,17 @@ public enum CatRenderer {
             ctx.restoreGState()
         }
 
-        // 7. 3D geodesic skull decals (eyes, mouth/tongue/fangs, forehead loading spinner)
-        drawFace(in: ctx, ws: ws, rig: rig, pose: pose, palette: palette, effScale: effScale, hi: hi)
+        // 7. 3D geodesic skull decals (eyes, Xianchan mouth patch/nose, mouth/tongue/fangs, forehead loading spinner)
+        drawFace(
+            in: ctx,
+            ws: ws,
+            rig: rig,
+            pose: pose,
+            palette: palette,
+            customPatches: options.customCoat?.patches,
+            effScale: effScale,
+            hi: hi
+        )
 
         // 8. 3D depth-aware crease/rim highlights (`zq`)
         drawDepthRim(in: ctx, ws: ws, rig: rig, rimColor: palette.rim, effScale: effScale)
@@ -2060,6 +2069,7 @@ public enum CatRenderer {
         rig: SolvedCatRig,
         pose: CatPose,
         palette: CatPalette,
+        customPatches: PatchMarkingSpec? = nil,
         effScale: Double,
         hi: Bool
     ) {
@@ -2157,6 +2167,83 @@ public enum CatRenderer {
             ctx.setStrokeColor(Self.blendColor(irisColor, palette.lid, t: lidBlend))
             strokeDecal(in: ctx, pts: pts, closed: true, width: CatRigSpec.eyeW * mix(1.0, 1.12, happyVal), minWidth: minW)
             ctx.restoreGState()
+        }
+
+        // 1.5 Optional 3D geodesic Xianchan (衔蝉) mouth marking & dainty nose tip on the muzzle
+        if let patches = customPatches, (patches.mouthPatchHex != nil || patches.noseHex != nil) {
+            let mOpen = clamp(pose.mouth.open, 0.0, 1.15)
+            let mouthFade = 1.0 - smooth(0.05, 0.30, mOpen)
+            let decal = makeSkullDecal(ws: ws, rig: rig, az: 0, el: -0.22, depthBias: 0.7)
+            let vis = smooth(0.06, 0.24, decal(0, 0).f)
+            if vis > 0.01 {
+                let s = max(0.5, min(1.6, patches.mouthPatchScale ?? 1.0))
+                let segs = hi ? 24 : 16
+
+                func fillDecalOval(cx: Double, cy: Double, rx: Double, ry: Double, angle: Double, color: CGColor, alpha: Double) {
+                    guard alpha > 0.01 else { return }
+                    let ca = cos(angle), sa = sin(angle)
+                    var mapped: [DecalPoint] = []
+                    mapped.reserveCapacity(segs)
+                    for i in 0..<segs {
+                        let ang = Double(i) / Double(segs) * tau
+                        let lx = cos(ang) * rx
+                        let ly = sin(ang) * ry
+                        let pt = decal(cx + lx * ca - ly * sa, cy + lx * sa + ly * ca)
+                        if pt.ok { mapped.append(pt) }
+                    }
+                    guard mapped.count >= 3 else { return }
+                    ctx.saveGState()
+                    ctx.setAlpha(CGFloat(vis * alpha))
+                    ctx.setFillColor(color)
+                    ctx.beginPath()
+                    for (i, pt) in mapped.enumerated() {
+                        let cg = CGPoint(x: pt.u, y: pt.v)
+                        if i == 0 { ctx.move(to: cg) } else { ctx.addLine(to: cg) }
+                    }
+                    ctx.closePath()
+                    ctx.fillPath()
+                    ctx.restoreGState()
+                }
+
+                // Classic Chinese Xianchan (衔蝉) marking: twin organic whisker-pad spots flanking the upper lip
+                // (cat's left pad slightly fuller, tapering cleanly toward the nose philtrum like holding a cicada)
+                if let mouthHex = patches.mouthPatchHex, mouthFade > 0.01 {
+                    let col = CustomCoatStore.parseHexColor(mouthHex, fallback: CatPalette.colInk)
+                    fillDecalOval(cx: 3.35 * s, cy: -0.85 * s, rx: 3.15 * s, ry: 2.35 * s, angle: -0.28, color: col, alpha: mouthFade)
+                    fillDecalOval(cx: -2.65 * s, cy: -0.65 * s, rx: 2.30 * s, ry: 1.85 * s, angle: 0.24, color: col, alpha: mouthFade)
+                    fillDecalOval(cx: 0.15 * s, cy: 0.05 * s, rx: 1.15 * s, ry: 0.95 * s, angle: 0.0, color: col, alpha: mouthFade)
+                }
+
+                // Dainty rounded inverted-triangle cat nose right above the Xianchan cleft
+                if let noseHex = patches.noseHex {
+                    let noseCol = CustomCoatStore.parseHexColor(noseHex, fallback: CGColor(srgbRed: 0.82, green: 0.48, blue: 0.43, alpha: 1.0))
+                    let noseFade = 1.0 - smooth(0.25, 0.65, mOpen)
+                    if noseFade > 0.01 {
+                        let triCoords: [(Double, Double)] = [
+                            (-1.85 * s, 1.95 * s),
+                            (0.0, 2.20 * s),
+                            (1.85 * s, 1.95 * s),
+                            (1.55 * s, 1.05 * s),
+                            (0.0, 0.25 * s),
+                            (-1.55 * s, 1.05 * s)
+                        ]
+                        let mapped = triCoords.map { decal($0.0, $0.1) }.filter(\.ok)
+                        if mapped.count >= 3 {
+                            ctx.saveGState()
+                            ctx.setAlpha(CGFloat(vis * noseFade))
+                            ctx.setFillColor(noseCol)
+                            ctx.beginPath()
+                            for (i, pt) in mapped.enumerated() {
+                                let cg = CGPoint(x: pt.u, y: pt.v)
+                                if i == 0 { ctx.move(to: cg) } else { ctx.addLine(to: cg) }
+                            }
+                            ctx.closePath()
+                            ctx.fillPath()
+                            ctx.restoreGState()
+                        }
+                    }
+                }
+            }
         }
 
         // 2. Open mouth with tongue & twin white fangs (`m > 0.03`)

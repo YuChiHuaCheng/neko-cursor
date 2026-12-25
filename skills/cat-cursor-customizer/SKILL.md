@@ -38,6 +38,8 @@ description: 将用户的真实猫咪照片或口头描述转化为 CatCursor �
    - `faceMaskHex` + `faceMaskScale`: 脸部挖煤重点色面罩（暹罗、海豹/蓝重点布偶）。
    - `saddleHex`: 背部马鞍大斑块（三花、奶牛、橘白）。
    - `cheekPatchHex` + `cheekPatchSide` (`"left"` / `"right"` / `"both"`): 脸颊色块（三花/花脸奶牛）。
+   - `mouthPatchHex` + `mouthPatchScale` (`0.5`～`1.6`): 嘴巴周围「衔蝉」/ 小胡子花纹（贴合 3D 嘴套曲面，张嘴喵叫时自动淡出）。
+   - `noseHex`: 鼻尖点缀色（如砖粉鼻 `#C26B56`、小黑鼻 `#26211D`）。
    - `tailTipHex`: 尾巴尖配色（白尾尖或重点色深尾尖）。
 6. **叫声音调 (`voicePitch`)**
    - `0.85`～`0.92`：沉稳大橘 / 胖公猫
