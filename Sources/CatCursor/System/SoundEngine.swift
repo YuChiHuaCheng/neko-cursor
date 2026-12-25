@@ -145,6 +145,35 @@ public final class SoundEngine {
         }
     }
 
+    /// Plays a guaranteed loud reminder meow (3-beat alarm sequence), even if regular sound effects are muted.
+    public func playReminderMeow(stepIndex: Int) {
+        ensureStarted()
+        guard isEngineStarted else { return }
+
+        let loudPool: [SoundID] = [.meow1, .meow2, .meow3, .meow4]
+        meowCursor = (meowCursor + 1) % loudPool.count
+        let chosen = loudPool[meowCursor]
+        guard let buf = buffers[chosen] else { return }
+
+        let now = CACurrentMediaTime()
+        lastGroupPlayTime["meow"] = now
+
+        let alarmVol = max(masterVolume, 0.72)
+        if engine.mainMixerNode.outputVolume < alarmVol {
+            engine.mainMixerNode.outputVolume = alarmVol
+        }
+
+        let pitchSteps: [Float] = [0.97, 1.03, 1.10]
+        let stepMul = pitchSteps[min(max(stepIndex, 0), pitchSteps.count - 1)]
+        let voice = oneShotVoices[nextVoiceIndex]
+        nextVoiceIndex = (nextVoiceIndex + 1) % oneShotVoices.count
+        voice.player.stop()
+        voice.varispeed.rate = min(max(coatRate() * stepMul, 0.65), 1.55)
+        voice.player.volume = 1.0
+        voice.player.scheduleBuffer(buf, at: nil, options: [], completionHandler: nil)
+        voice.player.play()
+    }
+
     /// Synchronizes continuous loops (`purr`, `roll`, `sleep`) and state-edge transitions (`rub`, `drop`, `fall`)
     /// on every animation frame, mirroring `mV.change(state, prev)` and `mV.frame(state)` from `cat-cursor-xi.vercel.app`.
     public func syncState(clip: CatClip, coat newCoat: CatCoat, dt: Double, active: Bool) {

@@ -120,11 +120,12 @@ public struct MenuBarPopoverView: View {
     ]
 
     public var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             headerSection
             coatSection
             sizeAndModeSection
             behaviorAndAudioSection
+            reminderSection
             quickActionsSection
             footerSection
         }
@@ -456,6 +457,113 @@ public struct MenuBarPopoverView: View {
             .foregroundStyle(isOn.wrappedValue ? CatTheme.ink : CatTheme.text)
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: - Scheduled Meow Reminder (3 Meows)
+
+    private var reminderSection: some View {
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Label("喵喵提醒", systemImage: "bell.badge.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(CatTheme.text)
+                    Spacer()
+                    if let target = settings.reminderDate {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(CatTheme.amber)
+                                .frame(width: 6, height: 6)
+                            Text("\(Self.formatClockTime(target)) · 剩 \(Self.formatRemaining(until: target, now: context.date))")
+                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(CatTheme.ink)
+                            Button("取消") {
+                                settings.clearReminder()
+                            }
+                            .font(.system(size: 10, weight: .bold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(CatTheme.dim, in: Capsule())
+                            .foregroundStyle(CatTheme.ink)
+                            .buttonStyle(.plain)
+                        }
+                    } else {
+                        Text("到点喵喵叫 3 声")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(CatTheme.text.opacity(0.8))
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    ForEach([(5, "5分钟"), (15, "15分钟"), (30, "30分钟"), (60, "1小时")], id: \.0) { mins, label in
+                        Button {
+                            settings.setReminder(minutesFromNow: mins)
+                        } label: {
+                            Text(label)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 5)
+                                .background(CatTheme.ground, in: Capsule())
+                                .foregroundStyle(CatTheme.ink)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Text("指定时间")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(CatTheme.text)
+                    DatePicker(
+                        "",
+                        selection: $settings.reminderPickerDate,
+                        displayedComponents: .hourAndMinute
+                    )
+                    .labelsHidden()
+                    .datePickerStyle(.field)
+                    .frame(width: 82)
+
+                    Spacer()
+
+                    Button {
+                        settings.setReminder(clockTime: settings.reminderPickerDate)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "alarm.fill")
+                                .font(.system(size: 10, weight: .bold))
+                            Text(settings.reminderDate == nil ? "设定提醒" : "更新提醒")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(CatTheme.amber, in: Capsule())
+                        .foregroundStyle(CatTheme.ink)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(11)
+            .background(CatTheme.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private static func formatClockTime(_ date: Date) -> String {
+        let cal = Calendar.current
+        let h = cal.component(.hour, from: date)
+        let m = cal.component(.minute, from: date)
+        return String(format: "%02d:%02d", h, m)
+    }
+
+    private static func formatRemaining(until target: Date, now: Date) -> String {
+        let secs = max(0, Int(ceil(target.timeIntervalSince(now))))
+        let h = secs / 3600
+        let m = (secs % 3600) / 60
+        let s = secs % 60
+        if h > 0 {
+            return String(format: "%d:%02d:%02d", h, m, s)
+        }
+        return String(format: "%02d:%02d", m, s)
     }
 
     // MARK: - Quick Triggers

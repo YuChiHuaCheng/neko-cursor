@@ -660,6 +660,9 @@ namespace CatCursorWin
         private int _lastDirX = 0;
         private readonly List<double> _shakeFlips = new List<double>();
         private double _shakePeakSpeed = 0;
+        private DateTime? _reminderAt = null;
+        private int _reminderMeowsLeft = 0;
+        private float _reminderMeowTimer = 0f;
 
         public CatOverlayForm()
         {
@@ -750,6 +753,29 @@ namespace CatCursorWin
             dotItem.Click += (s, e) => { _showDot = !_showDot; RebuildTrayMenu(); };
             _menu.Items.Add(dotItem);
 
+            var remindTitle = _reminderAt.HasValue
+                ? string.Format("喵喵提醒（{0:HH:mm}）", _reminderAt.Value)
+                : "喵喵提醒（到点叫 3 声）";
+            var remindMenu = new ToolStripMenuItem(remindTitle);
+            foreach (var preset in new[] { Tuple.Create("5 分钟后", 5), Tuple.Create("15 分钟后", 15), Tuple.Create("30 分钟后", 30), Tuple.Create("1 小时后", 60) })
+            {
+                var p = preset;
+                var mi = new ToolStripMenuItem(p.Item1);
+                mi.Click += (s, e) => { _reminderAt = DateTime.Now.AddMinutes(p.Item2); RebuildTrayMenu(); };
+                remindMenu.DropDownItems.Add(mi);
+            }
+            var customRemind = new ToolStripMenuItem("指定时间 (HH:mm)...");
+            customRemind.Click += (s, e) => PromptCustomReminderTime();
+            remindMenu.DropDownItems.Add(customRemind);
+            if (_reminderAt.HasValue)
+            {
+                remindMenu.DropDownItems.Add(new ToolStripSeparator());
+                var cancelRemind = new ToolStripMenuItem("取消提醒");
+                cancelRemind.Click += (s, e) => { _reminderAt = null; RebuildTrayMenu(); };
+                remindMenu.DropDownItems.Add(cancelRemind);
+            }
+            _menu.Items.Add(remindMenu);
+
             var folderItem = new ToolStripMenuItem("打开自定义毛色目录");
             folderItem.Click += (s, e) =>
             {
@@ -763,6 +789,26 @@ namespace CatCursorWin
             var quitItem = new ToolStripMenuItem("退出猫咪光标");
             quitItem.Click += (s, e) => { _tray.Visible = false; Application.Exit(); };
             _menu.Items.Add(quitItem);
+        }
+
+        private void PromptCustomReminderTime()
+        {
+            using (var dlg = new Form { Text = "设定喵喵提醒", Width = 280, Height = 150, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen, MaximizeBox = false, MinimizeBox = false, TopMost = true })
+            using (var lbl = new Label { Text = "选择提醒时间（到点喵喵叫 3 声）：", Left = 16, Top = 14, Width = 235 })
+            using (var picker = new DateTimePicker { Format = DateTimePickerFormat.Custom, CustomFormat = "HH:mm", ShowUpDown = true, Left = 16, Top = 42, Width = 100, Value = DateTime.Now.AddMinutes(15) })
+            using (var okBtn = new Button { Text = "设定提醒", Left = 132, Top = 40, Width = 110, DialogResult = DialogResult.OK })
+            {
+                dlg.Controls.AddRange(new Control[] { lbl, picker, okBtn });
+                dlg.AcceptButton = okBtn;
+                if (dlg.ShowDialog() == DialogResult.OK)
+                {
+                    var now = DateTime.Now;
+                    var target = new DateTime(now.Year, now.Month, now.Day, picker.Value.Hour, picker.Value.Minute, 0);
+                    if (target <= now) target = target.AddDays(1);
+                    _reminderAt = target;
+                    RebuildTrayMenu();
+                }
+            }
         }
 
         private void LoadCustomCoats(bool syncActive)
@@ -822,9 +868,28 @@ namespace CatCursorWin
 
         private void TickFrame()
         {
+            float dt = 0.016f;
+            if (_reminderAt.HasValue && DateTime.Now >= _reminderAt.Value)
+            {
+                _reminderAt = null;
+                _reminderMeowsLeft = 3;
+                _reminderMeowTimer = 0f;
+                RebuildTrayMenu();
+            }
+            if (_reminderMeowsLeft > 0)
+            {
+                _reminderMeowTimer -= dt;
+                if (_reminderMeowTimer <= 0f)
+                {
+                    _reminderMeowsLeft--;
+                    _reminderMeowTimer = 1.15f;
+                    try { System.Media.SystemSounds.Asterisk.Play(); } catch { }
+                    if (_enabled) TriggerState(CatState.Meow, 1.0f);
+                }
+            }
+
             if (!_enabled) return;
 
-            float dt = 0.016f;
             _time += dt;
             _stateTimer += dt;
 

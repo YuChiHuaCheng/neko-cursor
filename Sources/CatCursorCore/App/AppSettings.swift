@@ -22,6 +22,7 @@ public final class AppSettings: ObservableObject {
         static let reactToScroll = "catcursor.reactToScroll"
         static let idleSleepEnabled = "catcursor.idleSleepEnabled"
         static let showBones = "catcursor.showBones"
+        static let reminderTimestamp = "catcursor.reminderTimestamp"
     }
 
     @Published public var isEnabled: Bool {
@@ -103,6 +104,20 @@ public final class AppSettings: ObservableObject {
         didSet { defaults.set(showBones, forKey: Keys.showBones) }
     }
 
+    /// Optional scheduled reminder timestamp; when reached, the cat meows 3 times.
+    @Published public var reminderDate: Date? {
+        didSet {
+            if let date = reminderDate {
+                defaults.set(date.timeIntervalSince1970, forKey: Keys.reminderTimestamp)
+            } else {
+                defaults.removeObject(forKey: Keys.reminderTimestamp)
+            }
+        }
+    }
+
+    /// UI picker scratch time (defaults to 15 minutes from now) so SwiftUI views need no `@State`.
+    @Published public var reminderPickerDate: Date = Date().addingTimeInterval(15 * 60)
+
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.isEnabled = defaults.object(forKey: Keys.isEnabled) as? Bool ?? true
@@ -126,7 +141,40 @@ public final class AppSettings: ObservableObject {
         self.reactToScroll = defaults.object(forKey: Keys.reactToScroll) as? Bool ?? true
         self.idleSleepEnabled = defaults.object(forKey: Keys.idleSleepEnabled) as? Bool ?? true
         self.showBones = defaults.object(forKey: Keys.showBones) as? Bool ?? false
+        if let ts = defaults.object(forKey: Keys.reminderTimestamp) as? Double {
+            let saved = Date(timeIntervalSince1970: ts)
+            self.reminderDate = saved > Date() ? saved : nil
+        } else {
+            self.reminderDate = nil
+        }
         self.reloadCustomCoatsFromDisk(syncActiveFromFile: false)
+    }
+
+    public func setReminder(minutesFromNow minutes: Int) {
+        let target = Date().addingTimeInterval(Double(max(1, minutes)) * 60.0)
+        self.reminderDate = target
+        self.reminderPickerDate = target
+    }
+
+    public func setReminder(clockTime picked: Date) {
+        let cal = Calendar.current
+        let comps = cal.dateComponents([.hour, .minute], from: picked)
+        let now = Date()
+        var targetComps = cal.dateComponents([.year, .month, .day], from: now)
+        targetComps.hour = comps.hour
+        targetComps.minute = comps.minute
+        targetComps.second = 0
+        if var candidate = cal.date(from: targetComps) {
+            if candidate <= now {
+                candidate = cal.date(byAdding: .day, value: 1, to: candidate) ?? candidate.addingTimeInterval(86400)
+            }
+            self.reminderDate = candidate
+            self.reminderPickerDate = candidate
+        }
+    }
+
+    public func clearReminder() {
+        self.reminderDate = nil
     }
 
     public func reloadCustomCoatsFromDisk(syncActiveFromFile: Bool) {

@@ -33,6 +33,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastFrameTimestamp: CFTimeInterval = CACurrentMediaTime()
     private var lastCustomCoatPoll: CFTimeInterval = 0
     private var lastCustomCoatMTime: Date? = CustomCoatStore.modificationDate()
+    private var reminderMeowsRemaining: Int = 0
+    private var nextReminderMeowAt: CFTimeInterval = 0
     private var cancellables: Set<AnyCancellable> = []
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
@@ -218,6 +220,22 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             if mtime != lastCustomCoatMTime {
                 lastCustomCoatMTime = mtime
                 settings.reloadCustomCoatsFromDisk(syncActiveFromFile: true)
+            }
+        }
+
+        // Check scheduled meow reminder even when cat is paused, then play 3 crisp meows!
+        if let target = settings.reminderDate, Date() >= target {
+            settings.clearReminder()
+            reminderMeowsRemaining = 3
+            nextReminderMeowAt = now
+        }
+        if reminderMeowsRemaining > 0 && now >= nextReminderMeowAt {
+            let stepIdx = 3 - reminderMeowsRemaining
+            reminderMeowsRemaining -= 1
+            nextReminderMeowAt = now + 1.15
+            soundEngine.playReminderMeow(stepIndex: stepIdx)
+            if settings.isEnabled {
+                stateMachine.triggerManualClip(.meow)
             }
         }
 
