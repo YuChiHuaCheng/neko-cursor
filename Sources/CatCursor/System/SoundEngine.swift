@@ -50,13 +50,19 @@ public final class SoundEngine {
             if !enabled {
                 fadeOutAllLoops(immediate: true)
                 stopFallVoice()
+                if isEngineStarted {
+                    engine.stop()
+                    isEngineStarted = false
+                }
             }
         }
     }
 
     public var masterVolume: Float = 0.65 {
         didSet {
-            engine.mainMixerNode.outputVolume = min(max(masterVolume, 0), 1)
+            if isGraphBuilt {
+                engine.mainMixerNode.outputVolume = min(max(masterVolume, 0), 1)
+            }
         }
     }
 
@@ -64,12 +70,15 @@ public final class SoundEngine {
     public var customVoicePitch: Float? = nil
 
     private let engine = AVAudioEngine()
-    private let sampleRate: Double = 44_100
+    // 22.05kHz mono preserves full cat vocal warmth while halving decoded PCM RAM footprint.
+    private let sampleRate: Double = 22_050
     private lazy var pcmFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)!
+    private var isGraphBuilt = false
     private var isEngineStarted = false
+    private var lastAudioActivityAt: CFTimeInterval = 0
 
+    // Single lazy-decoded buffer per SoundID (looping sounds store only their trimmed loop slice — no duplicates!)
     private var buffers: [SoundID: AVAudioPCMBuffer] = [:]
-    private var loopBuffers: [SoundID: AVAudioPCMBuffer] = [:]
 
     private var oneShotVoices: [OneShotVoice] = []
     private var nextVoiceIndex = 0
@@ -84,7 +93,26 @@ public final class SoundEngine {
     private var purrPreviewStopWork: DispatchWorkItem?
 
     public init() {
-        for _ in 0..<6 {
+        // Defer AVAudioEngine graph setup and MP3 decoding until the first sound is actually played!
+    }
+
+    /// Verifies that all 14 bundled MP3 assets exist and decode cleanly (used by `--verify-audio`).
+    public var loadedAssetCount: Int {
+        var count = 0
+        for id in SoundID.allCases {
+            if buffer(for: id) != nil {
+                count += 1
+            }
+        }
+        return count
+    }
+
+    private func buildGraphIfNeeded() {
+        guard !isGraphBuilt else { return }
+        isGraphBuilt = true
+
+        // 3 pooled one-shot voices (down from 6) cuts AVAudioUnitVarispeed DSP memory in half.
+        for _ in 0..<3 {
             let voice = OneShotVoice()
             attachVoice(voice)
             oneShotVoices.append(voice)
@@ -101,13 +129,26 @@ public final class SoundEngine {
             loopChannels[loopID] = ch
         }
 
-        engine.mainMixerNode.outputVolume = masterVolume
-        loadAllAssets()
+        engine.mainMixerNode.outputVolume = min(max(masterVolume, 0), 1)
     }
 
-    /// Number of successfully decoded MP3 assets (14 when all bundled sounds are present).
-    public var loadedAssetCount: Int {
-        buffers.count
+    private func buffer(for id: SoundID) -> AVAudioPCMBuffer? {
+        if let cached = buffers[id] {
+            return cached
+        }
+        guard let url = resolveSoundURL(for: id),
+              let decoded = decodeMP3(at: url) else {
+            return nil
+        }
+        let finalBuf: AVAudioPCMBuffer
+        if let win = id.loopWindow,
+           let sliced = sliceBuffer(decoded, startSec: win.start, durationSec: win.duration) {
+            finalBuf = sliced
+        } else {
+            finalBuf = decoded
+        }
+        buffers[id] = finalBuf
+        return finalBuf
     }
 
     // MARK: - Public Playback API
@@ -153,10 +194,11 @@ public final class SoundEngine {
         let loudPool: [SoundID] = [.meow1, .meow2, .meow3, .meow4]
         meowCursor = (meowCursor + 1) % loudPool.count
         let chosen = loudPool[meowCursor]
-        guard let buf = buffers[chosen] else { return }
+        guard let buf = buffer(for: chosen) else { return }
 
         let now = CACurrentMediaTime()
         lastGroupPlayTime["meow"] = now
+        lastAudioActivityAt = now
 
         let alarmVol = max(masterVolume, 0.72)
         if engine.mainMixerNode.outputVolume < alarmVol {
@@ -222,6 +264,17 @@ public final class SoundEngine {
         setLoop(.sleep, active: clip == .sleep && (now - sleepEnteredAt) < 14.0, rate: rate, fadeIn: 1.20, fadeOut: 1.60)
 
         advanceLoopFades(dt: dt)
+
+        // Auto-stop AVAudioEngine after 6s of audio silence to release CoreAudio I/O thread & HAL buffers!
+        if isEngineStarted {
+            let anyLoopPlaying = loopChannels.values.contains(where: \.isPlaying)
+            if anyLoopPlaying {
+                lastAudioActivityAt = now
+            } else if now - lastAudioActivityAt > 6.0 {
+                engine.stop()
+                isEngineStarted = false
+            }
+        }
     }
 
     public func stopAll() {
@@ -283,10 +336,11 @@ public final class SoundEngine {
     private func playFall() {
         guard enabled, masterVolume > 0.01 else { return }
         ensureStarted()
-        guard isEngineStarted, let buf = buffers[.fall] else { return }
+        guard isEngineStarted, let buf = buffer(for: .fall) else { return }
         let now = CACurrentMediaTime()
         if let prev = lastGroupPlayTime["fall"], now - prev < 0.15 { return }
         lastGroupPlayTime["fall"] = now
+        lastAudioActivityAt = now
 
         fallVoice.player.stop()
         fallVoice.varispeed.rate = 1.0
@@ -302,7 +356,9 @@ public final class SoundEngine {
     }
 
     private func triggerPurrPreview() {
-        guard let buf = loopBuffers[.purr] ?? buffers[.purr] else { return }
+        ensureStarted()
+        guard isEngineStarted, let buf = buffer(for: .purr) else { return }
+        lastAudioActivityAt = CACurrentMediaTime()
         purrPreviewStopWork?.cancel()
         let voice = oneShotVoices[nextVoiceIndex]
         nextVoiceIndex = (nextVoiceIndex + 1) % oneShotVoices.count
@@ -329,13 +385,14 @@ public final class SoundEngine {
     ) {
         guard enabled, masterVolume > 0.01 else { return }
         ensureStarted()
-        guard isEngineStarted, let buf = buffers[id] else { return }
+        guard isEngineStarted, let buf = buffer(for: id) else { return }
 
         let now = CACurrentMediaTime()
         if let prev = lastGroupPlayTime[group], now - prev < gap {
             return
         }
         lastGroupPlayTime[group] = now
+        lastAudioActivityAt = now
 
         let jitter = 1.0 + (Float.random(in: 0...1) - 0.5) * vary
         let voice = oneShotVoices[nextVoiceIndex]
@@ -348,11 +405,14 @@ public final class SoundEngine {
     }
 
     private func setLoop(_ id: SoundID, active: Bool, rate: Float, fadeIn: Double, fadeOut: Double) {
+        if active {
+            ensureStarted()
+        }
         guard let ch = loopChannels[id] else { return }
         if active {
             if !ch.isPlaying {
-                ensureStarted()
-                guard isEngineStarted, let buf = loopBuffers[id] ?? buffers[id] else { return }
+                guard isEngineStarted, let buf = buffer(for: id) else { return }
+                lastAudioActivityAt = CACurrentMediaTime()
                 ch.player.stop()
                 ch.varispeed.rate = rate
                 ch.currentGain = 0.001
@@ -417,6 +477,7 @@ public final class SoundEngine {
     }
 
     private func ensureStarted() {
+        buildGraphIfNeeded()
         if engine.isRunning {
             isEngineStarted = true
             return
@@ -424,6 +485,7 @@ public final class SoundEngine {
         do {
             try engine.start()
             isEngineStarted = true
+            lastAudioActivityAt = CACurrentMediaTime()
         } catch {
             isEngineStarted = false
         }
@@ -439,19 +501,6 @@ public final class SoundEngine {
             return swiftPMURL
         }
         return nil
-    }
-
-    private func loadAllAssets() {
-        for id in SoundID.allCases {
-            guard let url = resolveSoundURL(for: id),
-                  let decoded = decodeMP3(at: url) else {
-                continue
-            }
-            buffers[id] = decoded
-            if let win = id.loopWindow, let sliced = sliceBuffer(decoded, startSec: win.start, durationSec: win.duration) {
-                loopBuffers[id] = sliced
-            }
-        }
     }
 
     private func decodeMP3(at url: URL) -> AVAudioPCMBuffer? {

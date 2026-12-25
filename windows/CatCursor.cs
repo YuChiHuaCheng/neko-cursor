@@ -668,6 +668,9 @@ namespace CatCursorWin
         private DateTime? _reminderAt = null;
         private int _reminderMeowsLeft = 0;
         private float _reminderMeowTimer = 0f;
+        private Bitmap _frameBmp = null;
+        private Graphics _frameG = null;
+        private int _frameSide = 0;
 
         public CatOverlayForm()
         {
@@ -1045,31 +1048,35 @@ namespace CatCursorWin
         private void RenderLayeredFrame()
         {
             int side = (int)Math.Ceiling(160 * _scale);
-            using (var bmp = new Bitmap(side, side, PixelFormat.Format32bppPArgb))
-            using (var g = Graphics.FromImage(bmp))
+            if (_frameBmp == null || _frameSide != side)
             {
-                g.Clear(Color.Transparent);
-                CatPainter.DrawCat(g, side * 0.5f, side * 0.54f, _scale, _activeCoat, _state, _time, _yaw, _gaitPhase, _rollAngle, _showDot);
+                if (_frameG != null) { _frameG.Dispose(); _frameG = null; }
+                if (_frameBmp != null) { _frameBmp.Dispose(); _frameBmp = null; }
+                _frameBmp = new Bitmap(side, side, PixelFormat.Format32bppPArgb);
+                _frameG = Graphics.FromImage(_frameBmp);
+                _frameSide = side;
+            }
+            _frameG.Clear(Color.Transparent);
+            CatPainter.DrawCat(_frameG, side * 0.5f, side * 0.54f, _scale, _activeCoat, _state, _time, _yaw, _gaitPhase, _rollAngle, _showDot);
 
-                IntPtr screenDc = GetDC(IntPtr.Zero);
-                IntPtr memDc = CreateCompatibleDC(screenDc);
-                IntPtr hBmp = bmp.GetHbitmap(Color.FromArgb(0));
-                IntPtr oldBmp = SelectObject(memDc, hBmp);
-                try
-                {
-                    var topPos = new POINT { X = (int)Math.Round(_catX - side * 0.5f), Y = (int)Math.Round(_catY - side * 0.54f) };
-                    var size = new SIZE { cx = side, cy = side };
-                    var srcPos = new POINT { X = 0, Y = 0 };
-                    var blend = new BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
-                    UpdateLayeredWindow(Handle, screenDc, ref topPos, ref size, memDc, ref srcPos, 0, ref blend, 2);
-                }
-                finally
-                {
-                    SelectObject(memDc, oldBmp);
-                    DeleteObject(hBmp);
-                    DeleteDC(memDc);
-                    ReleaseDC(IntPtr.Zero, screenDc);
-                }
+            IntPtr screenDc = GetDC(IntPtr.Zero);
+            IntPtr memDc = CreateCompatibleDC(screenDc);
+            IntPtr hBmp = _frameBmp.GetHbitmap(Color.FromArgb(0));
+            IntPtr oldBmp = SelectObject(memDc, hBmp);
+            try
+            {
+                var topPos = new POINT { X = (int)Math.Round(_catX - side * 0.5f), Y = (int)Math.Round(_catY - side * 0.54f) };
+                var size = new SIZE { cx = side, cy = side };
+                var srcPos = new POINT { X = 0, Y = 0 };
+                var blend = new BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
+                UpdateLayeredWindow(Handle, screenDc, ref topPos, ref size, memDc, ref srcPos, 0, ref blend, 2);
+            }
+            finally
+            {
+                SelectObject(memDc, oldBmp);
+                DeleteObject(hBmp);
+                DeleteDC(memDc);
+                ReleaseDC(IntPtr.Zero, screenDc);
             }
         }
 
@@ -1077,6 +1084,8 @@ namespace CatCursorWin
         {
             _timer.Stop();
             if (_mouseHook != IntPtr.Zero) UnhookWindowsHookEx(_mouseHook);
+            if (_frameG != null) { _frameG.Dispose(); _frameG = null; }
+            if (_frameBmp != null) { _frameBmp.Dispose(); _frameBmp = null; }
             _tray.Visible = false;
             base.OnFormClosed(e);
         }

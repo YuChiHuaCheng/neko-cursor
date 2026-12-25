@@ -6,7 +6,7 @@ import CatCursorCore
 /// Coordinates the macOS Menu Bar status item, global overlay window, input/volume monitors,
 /// behavioral state machine, audio synthesizer, and Mechanism Inspector window.
 @MainActor
-public final class AppDelegate: NSObject, NSApplicationDelegate {
+public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let settings = AppSettings()
     private let stateMachine = CatStateMachine(initialPosition: NSEvent.mouseLocation)
     private let overlayWindow = CatOverlayWindow()
@@ -35,6 +35,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastCustomCoatMTime: Date? = CustomCoatStore.modificationDate()
     private var reminderMeowsRemaining: Int = 0
     private var nextReminderMeowAt: CFTimeInterval = 0
+    private var lastCatDrawTimestamp: CFTimeInterval = 0
     private var cancellables: Set<AnyCancellable> = []
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
@@ -73,7 +74,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         popover.behavior = .transient
         popover.animates = true
-        refreshPopoverContent()
+        popover.delegate = self
+        // Lazy popover: do NOT instantiate SwiftUI MenuBarPopoverView (9+ preview canvases) until clicked!
+    }
+
+    public func popoverDidClose(_ notification: Notification) {
+        // Release SwiftUI hosting view hierarchy & mini-preview backing stores immediately when closed!
+        popover.contentViewController = nil
     }
 
     private func refreshPopoverContent() {
@@ -217,91 +224,108 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func stepFrame() {
-        let now = CACurrentMediaTime()
-        let dt = now - lastFrameTimestamp
-        lastFrameTimestamp = now
+        autoreleasepool {
+            let now = CACurrentMediaTime()
+            let dt = now - lastFrameTimestamp
+            lastFrameTimestamp = now
 
-        // Live hot-reload custom-coats.json when edited by the AI Skill (~1.5Hz cheap stat check)
-        if now - lastCustomCoatPoll >= 0.65 {
-            lastCustomCoatPoll = now
-            let mtime = CustomCoatStore.modificationDate()
-            if mtime != lastCustomCoatMTime {
-                lastCustomCoatMTime = mtime
-                settings.reloadCustomCoatsFromDisk(syncActiveFromFile: true)
+            // Live hot-reload custom-coats.json when edited by the AI Skill (~1.5Hz cheap stat check)
+            if now - lastCustomCoatPoll >= 0.65 {
+                lastCustomCoatPoll = now
+                let mtime = CustomCoatStore.modificationDate()
+                if mtime != lastCustomCoatMTime {
+                    lastCustomCoatMTime = mtime
+                    settings.reloadCustomCoatsFromDisk(syncActiveFromFile: true)
+                }
             }
-        }
 
-        // Check scheduled meow reminder even when cat is paused, then play 3 crisp meows!
-        if let target = settings.reminderDate, Date() >= target {
-            settings.clearReminder()
-            reminderMeowsRemaining = 3
-            nextReminderMeowAt = now
-        }
-        if reminderMeowsRemaining > 0 && now >= nextReminderMeowAt {
-            let stepIdx = 3 - reminderMeowsRemaining
-            reminderMeowsRemaining -= 1
-            nextReminderMeowAt = now + 1.15
-            soundEngine.playReminderMeow(stepIndex: stepIdx)
-            if settings.isEnabled {
-                stateMachine.triggerManualClip(.meow)
+            // Check scheduled meow reminder even when cat is paused, then play 3 crisp meows!
+            if let target = settings.reminderDate, Date() >= target {
+                settings.clearReminder()
+                reminderMeowsRemaining = 3
+                nextReminderMeowAt = now
             }
-        }
-
-        guard settings.isEnabled else {
-            systemCursor.restore()
-            return
-        }
-
-        // Keep native system arrow hidden across app switches when replace-cursor mode is on
-        // (Temporarily reveal standard cursor while interacting inside our own Menu Bar Popover)
-        let shouldHideArrow = settings.hideSystemCursor && !popover.isShown
-        systemCursor.maintainHiddenState(shouldHide: shouldHideArrow)
-
-        let pointer = NSEvent.mouseLocation
-        let ppu = CatOverlayWindow.basePixelsPerUnit * settings.sizeScale
-
-        // Safety fallback: if a global mouseUp occurred over a secure window/menu, release held paws cleanly
-        let pressedButtons = NSEvent.pressedMouseButtons
-        if (stateMachine.heldButton == .left || stateMachine.isDragging) && (pressedButtons & 1) == 0 && stateMachine.heldButton != .right {
-            stateMachine.handleLeftUp()
-        }
-        if stateMachine.heldButton == .right && (pressedButtons & 2) == 0 {
-            stateMachine.handleRightUp()
-        }
-
-        stateMachine.updatePointer(
-            pointer,
-            followMode: settings.followMode,
-            pixelsPerUnit: ppu
-        )
-
-        let snapshot = stateMachine.tick(dt: dt)
-        soundEngine.syncState(
-            clip: snapshot.clip,
-            coat: settings.coat,
-            dt: dt,
-            active: settings.isEnabled
-        )
-        for cue in snapshot.soundCues {
-            // Loops & state-edge audio (`purr`, `roll`, `fall`, `sleep`, `rub`, `drop`) are driven by `syncState`.
-            switch cue {
-            case .meow, .pawTap, .wakeStretch:
-                soundEngine.play(cue)
-            case .purr, .spinDizzy, .rollWhoosh:
-                break
+            if reminderMeowsRemaining > 0 && now >= nextReminderMeowAt {
+                let stepIdx = 3 - reminderMeowsRemaining
+                reminderMeowsRemaining -= 1
+                nextReminderMeowAt = now + 1.15
+                soundEngine.playReminderMeow(stepIndex: stepIdx)
+                if settings.isEnabled {
+                    stateMachine.triggerManualClip(.meow)
+                }
             }
-        }
 
-        overlayWindow.update(
-            snapshot: snapshot,
-            settings: settings
-        )
-        pointerDotWindow.update(
-            pointerScreenPos: pointer,
-            style: settings.pointerDotStyle,
-            enabled: settings.isEnabled,
-            isHeld: stateMachine.isHoldingTarget,
-            dt: dt
-        )
+            guard settings.isEnabled else {
+                systemCursor.restore()
+                return
+            }
+
+            // Keep native system arrow hidden across app switches when replace-cursor mode is on
+            // (Temporarily reveal standard cursor while interacting inside our own Menu Bar Popover)
+            let shouldHideArrow = settings.hideSystemCursor && !popover.isShown
+            systemCursor.maintainHiddenState(shouldHide: shouldHideArrow)
+
+            let pointer = NSEvent.mouseLocation
+            let ppu = CatOverlayWindow.basePixelsPerUnit * settings.sizeScale
+
+            // Safety fallback: if a global mouseUp occurred over a secure window/menu, release held paws cleanly
+            let pressedButtons = NSEvent.pressedMouseButtons
+            if (stateMachine.heldButton == .left || stateMachine.isDragging) && (pressedButtons & 1) == 0 && stateMachine.heldButton != .right {
+                stateMachine.handleLeftUp()
+            }
+            if stateMachine.heldButton == .right && (pressedButtons & 2) == 0 {
+                stateMachine.handleRightUp()
+            }
+
+            stateMachine.updatePointer(
+                pointer,
+                followMode: settings.followMode,
+                pixelsPerUnit: ppu
+            )
+
+            let snapshot = stateMachine.tick(dt: dt)
+            soundEngine.syncState(
+                clip: snapshot.clip,
+                coat: settings.coat,
+                dt: dt,
+                active: settings.isEnabled
+            )
+            for cue in snapshot.soundCues {
+                // Loops & state-edge audio (`purr`, `roll`, `fall`, `sleep`, `rub`, `drop`) are driven by `syncState`.
+                switch cue {
+                case .meow, .pawTap, .wakeStretch:
+                    soundEngine.play(cue)
+                case .purr, .spinDizzy, .rollWhoosh:
+                    break
+                }
+            }
+
+            // Adaptive render cadence: full 60fps during motion/actions/blinks, calm 20fps for slow sit/idle,
+            // and 15fps for deep sleep breathing — cuts resting CPU & memory churn dramatically!
+            let isCalmRest = (snapshot.clip == .sleep || snapshot.clip == .sit || snapshot.clip == .idle)
+                && stateMachine.isSettledAtCanonicalPerch
+                && stateMachine.smoothedPointerSpeed < 1.0
+                && !stateMachine.isHoldingTarget
+                && !stateMachine.isFascinatedTracking
+                && (snapshot.clip == .sleep || snapshot.pose.eyes.open > 0.96 || stateMachine.isDrowsySitting)
+            let minDrawInterval: CFTimeInterval = isCalmRest
+                ? (snapshot.clip == .sleep ? (1.0 / 15.0) : (1.0 / 20.0))
+                : 0.0
+            if now - lastCatDrawTimestamp >= minDrawInterval {
+                lastCatDrawTimestamp = now
+                overlayWindow.update(
+                    snapshot: snapshot,
+                    settings: settings
+                )
+            }
+
+            pointerDotWindow.update(
+                pointerScreenPos: pointer,
+                style: settings.pointerDotStyle,
+                enabled: settings.isEnabled,
+                isHeld: stateMachine.isHoldingTarget,
+                dt: dt
+            )
+        }
     }
 }

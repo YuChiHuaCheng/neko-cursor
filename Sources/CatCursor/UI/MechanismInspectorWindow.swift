@@ -6,7 +6,7 @@ import CatCursorCore
 /// Standalone native macOS window recreating the Mechanism, Sprite sheet,
 /// and Try-cursor Playground views with crisp vector styling.
 @MainActor
-public final class MechanismInspectorWindowController {
+public final class MechanismInspectorWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private let settings: AppSettings
     private let onPlayCue: (CatSoundCue) -> Void
@@ -22,6 +22,7 @@ public final class MechanismInspectorWindowController {
         self.settings = settings
         self.onPlayCue = onPlayCue
         self.onSandboxVolumeMeow = onSandboxVolumeMeow
+        super.init()
     }
 
     public func show() {
@@ -52,10 +53,17 @@ public final class MechanismInspectorWindowController {
         win.minSize = NSSize(width: 640, height: 680)
         win.contentViewController = hosting
         win.center()
-        win.isReleasedWhenClosed = false
+        win.delegate = self
+        win.isReleasedWhenClosed = true
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         self.window = win
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        // Release the SwiftUI inspector window and its 68+ mini-preview backing stores when closed!
+        window?.contentViewController = nil
+        window = nil
     }
 }
 
