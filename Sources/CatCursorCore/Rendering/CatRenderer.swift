@@ -1038,6 +1038,28 @@ public enum CatRenderer {
         return f * f * (3.0 - 2.0 * f)
     }
 
+    private static func blendColor(_ a: CGColor, _ b: CGColor, t rawT: Double) -> CGColor {
+        let t = clamp(rawT, 0.0, 1.0)
+        if t <= 0.001 { return a }
+        if t >= 0.999 { return b }
+        let ca = a.components ?? [0, 0, 0, 1]
+        let cb = b.components ?? [0, 0, 0, 1]
+        let rA = ca.count >= 3 ? Double(ca[0]) : Double(ca[0])
+        let gA = ca.count >= 3 ? Double(ca[1]) : Double(ca[0])
+        let bA = ca.count >= 3 ? Double(ca[2]) : Double(ca[0])
+        let aA = ca.count >= 4 ? Double(ca[3]) : 1.0
+        let rB = cb.count >= 3 ? Double(cb[0]) : Double(cb[0])
+        let gB = cb.count >= 3 ? Double(cb[1]) : Double(cb[0])
+        let bB = cb.count >= 3 ? Double(cb[2]) : Double(cb[0])
+        let aB = cb.count >= 4 ? Double(cb[3]) : 1.0
+        return CGColor(
+            srgbRed: CGFloat(mix(rA, rB, t)),
+            green: CGFloat(mix(gA, gB, t)),
+            blue: CGFloat(mix(bA, bB, t)),
+            alpha: CGFloat(mix(aA, aB, t))
+        )
+    }
+
     /// Renders the cat pose into `ctx` (CoreGraphics Y-up coordinate space), using the exact
     /// cat-cursor-xi.vercel.app SDF metaball silhouette, rim highlights, tabby stripes, facial decals, and comic FX.
     public static func draw(
@@ -2063,11 +2085,10 @@ public enum CatRenderer {
             ctx.saveGState()
             ctx.setAlpha(CGFloat(vis))
 
-            let isLid = max(happyVal, 1.0 - smooth(0.3, 0.55, openVal))
             let irisColor = (side < 0 ? (palette.rightEye ?? palette.eye) : palette.eye)
-            ctx.setStrokeColor((dizzyVal > 0.5 || isLid > 0.5) ? palette.lid : irisColor)
 
             if dizzyVal > 0.5 {
+                ctx.setStrokeColor(palette.lid)
                 let segs = hi ? 44 : 30
                 let phase = eyes.phase * side
                 let maxR = CatRigSpec.eyeR + 0.5
@@ -2099,6 +2120,13 @@ public enum CatRenderer {
             let yOff = mix(mix(1.2, 0.0, p), -2.0, happyVal)
             let xScale = mix(1.0, 1.04, max(happyVal, 1.0 - p))
 
+            // Measure the actual geometric eye opening so pupil fill and iris->lid color transition
+            // track the true closed state instead of dropping the pupil while the eye is still open!
+            // Once aperture drops below ~0.28, the ±eyeW/2 strokes already overlap into a closed arc.
+            let aperture = max(0.0, topLift - botDrop)
+            let lidBlend = 1.0 - smooth(0.28, 0.58, aperture)
+            let pupilAlpha = smooth(0.18, 0.42, aperture)
+
             var pts: [DecalPoint] = []
             pts.reserveCapacity(segs)
             for k in 0..<segs {
@@ -2110,9 +2138,11 @@ public enum CatRenderer {
                 pts.append(decal(lx, ly))
             }
 
-            if let pupilColor = palette.pupil, isLid <= 0.5 {
+            if let pupilColor = palette.pupil, pupilAlpha > 0.01 {
                 let visible = pts.filter(\.ok)
-                if visible.count > 5 {
+                if visible.count >= 3 {
+                    ctx.saveGState()
+                    ctx.setAlpha(CGFloat(vis * pupilAlpha))
                     ctx.setFillColor(pupilColor)
                     ctx.beginPath()
                     for (i, pt) in visible.enumerated() {
@@ -2121,8 +2151,10 @@ public enum CatRenderer {
                     }
                     ctx.closePath()
                     ctx.fillPath()
+                    ctx.restoreGState()
                 }
             }
+            ctx.setStrokeColor(Self.blendColor(irisColor, palette.lid, t: lidBlend))
             strokeDecal(in: ctx, pts: pts, closed: true, width: CatRigSpec.eyeW * mix(1.0, 1.12, happyVal), minWidth: minW)
             ctx.restoreGState()
         }
