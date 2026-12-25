@@ -774,20 +774,13 @@ public final class CatStateMachine: @unchecked Sendable {
 
         if isDragging {
             dragSpeed += (rawPointerSpeed - dragSpeed) * (1.0 - exp(-12.0 * dt))
-            // Scheme A: gentle low-speed drag stays single-paw; faster / broad drag transitions smoothly to two-paw haul!
-            let targetFast: Double
-            if dragSpeed >= 240.0 {
-                targetFast = min(1.0, (dragSpeed - 220.0) / 260.0)
-            } else if dragSpeed < 120.0 {
-                targetFast = 0.0
-            } else {
-                targetFast = dragFastBlend
-            }
-            let fastRate = targetFast > dragFastBlend ? 6.5 : 4.2
-            dragFastBlend += (targetFast - dragFastBlend) * (1.0 - exp(-fastRate * dt))
+            // Smoothly plant the second front paw right as dragging starts (always two-paw drag!)
+            dragFastBlend += (1.0 - dragFastBlend) * (1.0 - exp(-18.0 * dt))
 
-            let targetEffort = min(1.0, max(0.0, (dragSpeed - 150.0) / 420.0))
-            dragEffort += (targetEffort - dragEffort) * (1.0 - exp(-7.5 * dt))
+            // Clearly visible "hauling effort" boost kicking in smoothly around ~180-200 pt/s!
+            let targetEffort = min(1.0, max(0.0, (dragSpeed - 90.0) / 115.0))
+            let effortRate = targetEffort > dragEffort ? 9.0 : 5.0
+            dragEffort += (targetEffort - dragEffort) * (1.0 - exp(-effortRate * dt))
         } else {
             dragFastBlend *= exp(-12.0 * dt)
             dragEffort *= exp(-12.0 * dt)
@@ -851,7 +844,7 @@ public final class CatStateMachine: @unchecked Sendable {
         case .run:
             playbackRate = min(2.15, max(1.10, max(smoothedPointerSpeed, currentChaseSpeed) / 520.0))
         case .drag:
-            playbackRate = rawStepDist > 0.35 ? min(2.0, max(0.75, dragSpeed / 260.0)) : 0.18
+            playbackRate = rawStepDist > 0.35 ? min(2.25, max(0.85, dragSpeed / 165.0)) : 0.15
         default:
             playbackRate = 1.0
         }

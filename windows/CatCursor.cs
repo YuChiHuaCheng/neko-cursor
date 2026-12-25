@@ -1001,10 +1001,10 @@ namespace CatCursorWin
                 }
                 if (_isDragging)
                 {
-                    // Scheme A: slow drag keeps the single held paw pressed; fast drag uses both paws!
-                    bool fastDrag = (mDist / dt) > 260f;
-                    _state = fastDrag ? CatState.BothPaws : (_heldButton == 1 ? CatState.LeftPaw : CatState.RightPaw);
-                    _gaitPhase += dt * (fastDrag ? 16f : 11f);
+                    // Always two-paw clutch once dragging, with lively leg boost kicking in around 180-200 px/s!
+                    bool fastDrag = (mDist / dt) > 180f;
+                    _state = CatState.BothPaws;
+                    _gaitPhase += dt * (fastDrag ? 18f : 11f);
                     _stateTimer = 0f;
                     _stateDuration = 0.25f;
                     _idleSec = 0f;
