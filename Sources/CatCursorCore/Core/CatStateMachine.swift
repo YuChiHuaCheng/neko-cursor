@@ -1021,7 +1021,7 @@ public final class CatStateMachine: @unchecked Sendable {
             if idleDuration >= 3.6 {
                 isDrowsySitting = false
                 sleepAnchorPointer = pointerPosition
-                triggerOneShot(.lieDown, interruptible: true, blendDuration: 0.10)
+                triggerOneShot(.lieDown, interruptible: true, blendDuration: 0.14)
                 return
             }
             if idleDuration >= 1.0 {

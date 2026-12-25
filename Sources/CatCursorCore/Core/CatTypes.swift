@@ -76,7 +76,7 @@ public enum CatClip: String, CaseIterable, Codable, Sendable, Identifiable {
         case .run: return 0.44
         case .sit: return 4.0
         case .loading: return 3.2
-        case .lieDown: return 2.1
+        case .lieDown: return 1.5
         case .sleep: return 3.6
         case .wakeUp: return 2.8
         case .leftPaw: return 0.42

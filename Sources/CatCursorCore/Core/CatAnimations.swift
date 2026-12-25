@@ -556,48 +556,51 @@ public enum CatAnimations {
         return v
     }
 
-    // MARK: - 7. Lie down (`Oq` + `Fq`)
+    // MARK: - 7. Lie down (direct drowsy Sit -> Loaf -> Sleep without standing up first)
 
     private static let lieDownSeq: HermiteSequence = {
-        let q = over(sitBase) { p in
-            p.eyes.open = 1
-            p.head.pitch = 3.0 * deg
+        let sitStart = over(sitBase) { p in
+            p.head.y = 61.5
+            p.head.pitch = 3.5 * deg
+            p.eyes.open = 0.42
         }
-        let q2 = over(q) { $0.head.y = 61 }
-        let v = over(sitBase) { p in
-            p.pelvis.y = 11; p.pelvis.z = -12
-            p.chest.y = 12; p.chest.z = 6
-            p.head.y = 32; p.head.z = 16; p.head.pitch = 6.0 * deg; p.head.yaw = 8.0 * deg
-            p.legFL.x = 8; p.legFL.z = 24
-            p.legFR.x = -8; p.legFR.z = 24
-            p.legBL.x = 13; p.legBL.z = -5
-            p.legBR.x = -12; p.legBR.z = -6
-            p.tail.side = 112.0 * deg; p.tail.curlSide = 0
-            p.eyes.open = 0.78
+        let crouchLoaf = over(sitBase) { p in
+            p.pelvis = .init(x: 1.8, y: 11.5, z: -11.5, roll: 0)
+            p.chest = .init(x: -0.6, y: 13.5, z: 6.0, roll: 0)
+            p.head = .init(x: 1.6, y: 31.0, z: 17.0, yaw: 31.0 * deg, pitch: 7.0 * deg, roll: 10.5 * deg)
+            p.earL = .init(pitch: 4.0 * deg, splay: 3.0 * deg)
+            p.earR = .init(pitch: 4.0 * deg, splay: 2.0 * deg)
+            p.legFL = .init(x: 9.5, y: 0, z: 21.0, curl: 0.25)
+            p.legFR = .init(x: -6.5, y: 0, z: 21.5, curl: 0.25)
+            p.legBL = .init(x: 15.5, y: 0, z: 4.0, curl: 0.25)
+            p.legBR = .init(x: -12.5, y: 0, z: -2.0, curl: 0.25)
+            p.tail.lift = -4.0 * deg
+            p.tail.side = 112.0 * deg
+            p.tail.curlUp = 0
+            p.tail.curlSide = -30.0 * deg
+            p.eyes.open = 0.26
         }
-        let c = over(sleepBase) { p in
-            p.pelvis.y = 13
-            p.head.y = 22; p.head.x = 5; p.head.z = 21
-            p.head.yaw = 36.0 * deg; p.head.roll = 5.0 * deg; p.head.pitch = 2.0 * deg
-            p.chest.y = 13
-            p.legFL.z = 19; p.legFL.curl = 0.6
-            p.legFR.z = 19; p.legFR.curl = 0.6
-            p.tail.curlSide = 100.0 * deg
-            p.eyes.open = 0.08
+        let curlIn = over(sleepBase) { p in
+            p.pelvis.y = 12.8
+            p.chest.y = 12.8
+            p.head = .init(x: 4.0, y: 20.0, z: 21.5, yaw: 43.0 * deg, pitch: 8.5 * deg, roll: 12.5 * deg)
+            p.legFL = .init(x: 12.0, y: 0, z: 14.0, curl: 0.72)
+            p.legFR = .init(x: -4.5, y: 0, z: 18.0, curl: 0.72)
+            p.tail.side = 94.0 * deg
+            p.tail.curlSide = 95.0 * deg
+            p.eyes.open = 0.05
         }
-        let a = over(sleepZero) { p in
-            p.root.squash = 0.95
-            p.head.y = 13.2
+        let settle = over(sleepZero) { p in
+            p.root.squash = 0.96
+            p.head.y = 13.4
             p.fx.zzz = 0
         }
         return HermiteSequence(
             [
-                Keyframe(0.00, idleZero),
-                Keyframe(0.26, q),
-                Keyframe(0.36, q2),
-                Keyframe(0.58, v),
-                Keyframe(0.78, c),
-                Keyframe(0.90, a),
+                Keyframe(0.00, sitStart),
+                Keyframe(0.36, crouchLoaf),
+                Keyframe(0.70, curlIn),
+                Keyframe(0.87, settle),
                 Keyframe(1.00, sleepZero)
             ],
             lag: [.tail: 0.05, .earL: 0.03, .earR: 0.03, .head: 0.02]
@@ -606,12 +609,9 @@ public enum CatAnimations {
 
     private static func evalLieDown(_ q: Double) -> CatPose {
         var v = lieDownSeq.evaluate(q)
-        v.eyes.open *= 1.0 - bump(q, 0.33, 0.045)
-        v.legBL.y += 3.5 * bump(q, 0.12, 0.07)
-        v.legBR.y += 3.5 * bump(q, 0.19, 0.07)
-        v.legFL.y += 3.0 * bump(q, 0.43, 0.05)
-        v.legFR.y += 3.0 * bump(q, 0.50, 0.05)
-        v.fx.zzz = ss(0.92, 1.0, q)
+        v.legFL.y += 2.2 * bump(q, 0.16, 0.08)
+        v.legFR.y += 2.2 * bump(q, 0.24, 0.08)
+        v.fx.zzz = ss(0.90, 1.0, q)
         v.fx.phase = 0
         return v
     }
