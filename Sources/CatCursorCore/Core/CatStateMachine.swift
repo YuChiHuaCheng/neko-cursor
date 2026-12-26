@@ -122,6 +122,8 @@ public final class CatStateMachine: @unchecked Sendable {
     public private(set) var rollCurl: Double = 0.0
 
     public var config: CatBehaviorConfig
+    /// Optional safe screen bounds keeping the cat body completely inside outer display edges.
+    public var allowedBounds: CGRect? = nil
 
     private var followMode: CursorFollowMode = .onPointer
     private var pixelsPerUnit: Double = 34.0
@@ -612,13 +614,13 @@ public final class CatStateMachine: @unchecked Sendable {
 
         if let pending = pendingClick {
             // Sprint straight toward the dot to execute the click right on top of it (`e3_farclick`)!
-            let clickAnchorCenter = Self.computeAlignedBodyCenter(
+            let clickAnchorCenter = clampToBounds(Self.computeAlignedBodyCenter(
                 pointer: pointerPosition,
                 clip: pending.clip,
                 yaw: yaw,
                 followMode: followMode,
                 pixelsPerUnit: pixelsPerUnit
-            )
+            ))
             let dx = Double(clickAnchorCenter.x - position.x)
             let dy = Double(clickAnchorCenter.y - position.y)
             let dist = hypot(dx, dy)
@@ -670,41 +672,69 @@ public final class CatStateMachine: @unchecked Sendable {
             }
         } else if perchState == .walkingToPerch && !activeClickPin && !isRollingNow && activeOneShot == nil {
             // Walk smoothly along an outer arc around the pointer dot to the canonical upper-right perch!
-            let perchPos = canonicalPerchCenter(for: pointerPosition)
+            let rawPerchPos = Self.computeAlignedBodyCenter(
+                pointer: pointerPosition,
+                clip: .idle,
+                yaw: Self.canonicalRestYaw,
+                followMode: followMode,
+                pixelsPerUnit: pixelsPerUnit
+            )
+            let perchPos = clampToBounds(rawPerchPos)
+            let isEdgeClamped = hypot(Double(perchPos.x - rawPerchPos.x), Double(perchPos.y - rawPerchPos.y)) > 0.5
             targetPosition = perchPos
-            let orbitCenter = effectiveOrbitCenter(for: pointerPosition)
-            let curVecX = Double(position.x - orbitCenter.x)
-            let curVecY = Double(position.y - orbitCenter.y)
-            let goalVecX = Double(perchPos.x - orbitCenter.x)
-            let goalVecY = Double(perchPos.y - orbitCenter.y)
-            let curR = max(6.0, hypot(curVecX, curVecY))
-            let goalR = max(14.0 * scaleFactor, hypot(goalVecX, goalVecY))
-            let curAngle = atan2(curVecY, curVecX)
-            let goalAngle = atan2(goalVecY, goalVecX)
-            let angDiff = Self.shortestAngleDelta(from: curAngle, to: goalAngle)
-
             let directDist = hypot(Double(perchPos.x - position.x), Double(perchPos.y - position.y))
-            if directDist <= 3.2 && abs(angDiff) < 0.18 {
-                position = perchPos
-                perchState = .settled
-                targetYaw = Self.canonicalRestYaw
-                currentChaseSpeed = 0
-            } else {
-                let orbitR = max(goalR, 18.0 * scaleFactor)
-                let nextR = curR + (orbitR - curR) * (1.0 - exp(-10.0 * dt))
-                let maxAngStep = (135.0 * scaleFactor / max(14.0, nextR)) * dt
-                let angStep = min(abs(angDiff), maxAngStep) * (angDiff >= 0 ? 1.0 : -1.0)
-                let nextAngle = curAngle + angStep
-                let nextPos = CGPoint(
-                    x: orbitCenter.x + CGFloat(cos(nextAngle) * nextR),
-                    y: orbitCenter.y + CGFloat(sin(nextAngle) * nextR)
-                )
-                let stepDx = Double(nextPos.x - position.x)
-                let stepDy = Double(nextPos.y - position.y)
-                if hypot(stepDx, stepDy) > 0.25 {
-                    targetYaw = atan2(stepDx, -stepDy)
+
+            if isEdgeClamped {
+                // Near an outer screen edge, walk directly to the clamped perch instead of orbiting into the wall
+                if directDist <= 3.5 {
+                    position = perchPos
+                    perchState = .settled
+                    targetYaw = Self.canonicalRestYaw
+                    currentChaseSpeed = 0
+                } else {
+                    let step = min(directDist, 145.0 * scaleFactor * dt)
+                    let dx = Double(perchPos.x - position.x)
+                    let dy = Double(perchPos.y - position.y)
+                    targetYaw = atan2(dx, -dy)
+                    position = clampToBounds(CGPoint(
+                        x: position.x + CGFloat((dx / directDist) * step),
+                        y: position.y + CGFloat((dy / directDist) * step)
+                    ))
                 }
-                position = nextPos
+            } else {
+                let orbitCenter = effectiveOrbitCenter(for: pointerPosition)
+                let curVecX = Double(position.x - orbitCenter.x)
+                let curVecY = Double(position.y - orbitCenter.y)
+                let goalVecX = Double(perchPos.x - orbitCenter.x)
+                let goalVecY = Double(perchPos.y - orbitCenter.y)
+                let curR = max(6.0, hypot(curVecX, curVecY))
+                let goalR = max(14.0 * scaleFactor, hypot(goalVecX, goalVecY))
+                let curAngle = atan2(curVecY, curVecX)
+                let goalAngle = atan2(goalVecY, goalVecX)
+                let angDiff = Self.shortestAngleDelta(from: curAngle, to: goalAngle)
+
+                if directDist <= 3.2 && abs(angDiff) < 0.18 {
+                    position = perchPos
+                    perchState = .settled
+                    targetYaw = Self.canonicalRestYaw
+                    currentChaseSpeed = 0
+                } else {
+                    let orbitR = max(goalR, 18.0 * scaleFactor)
+                    let nextR = curR + (orbitR - curR) * (1.0 - exp(-10.0 * dt))
+                    let maxAngStep = (135.0 * scaleFactor / max(14.0, nextR)) * dt
+                    let angStep = min(abs(angDiff), maxAngStep) * (angDiff >= 0 ? 1.0 : -1.0)
+                    let nextAngle = curAngle + angStep
+                    let nextPos = clampToBounds(CGPoint(
+                        x: orbitCenter.x + CGFloat(cos(nextAngle) * nextR),
+                        y: orbitCenter.y + CGFloat(sin(nextAngle) * nextR)
+                    ))
+                    let stepDx = Double(nextPos.x - position.x)
+                    let stepDy = Double(nextPos.y - position.y)
+                    if hypot(stepDx, stepDy) > 0.25 {
+                        targetYaw = atan2(stepDx, -stepDy)
+                    }
+                    position = nextPos
+                }
             }
         } else {
             // Decay any leftover head-track offsets smoothly back to 0
@@ -730,15 +760,15 @@ public final class CatStateMachine: @unchecked Sendable {
             let desiredYawForAnchor = (perchState == .settled && !activeClickPin) ? Self.canonicalRestYaw : yaw
             if isRollingNow && effectiveStepDist < 6.0 {
                 // Roll cleanly in place without swinging body center sideways when turning 180° to face scroll direction!
-                targetPosition = position
+                targetPosition = clampToBounds(position)
             } else {
-                targetPosition = Self.computeAlignedBodyCenter(
+                targetPosition = clampToBounds(Self.computeAlignedBodyCenter(
                     pointer: pointerPosition,
                     clip: currentClip,
                     yaw: desiredYawForAnchor,
                     followMode: followMode,
                     pixelsPerUnit: pixelsPerUnit
-                )
+                ))
             }
 
             // Freeze body position during sleep deadzone or in-place wake-up stretch
@@ -791,6 +821,9 @@ public final class CatStateMachine: @unchecked Sendable {
                 }
             }
         }
+
+        // Keep final body position inside outer screen safe bounds so the cat is never clipped off-screen
+        position = clampToBounds(position)
 
         // Smooth 360° yaw tracking (extra snappy while steering into a 360° trackpad scroll roll!)
         let yawDelta = Self.shortestAngleDelta(from: yaw, to: targetYaw)
@@ -1048,14 +1081,22 @@ public final class CatStateMachine: @unchecked Sendable {
         )
     }
 
-    /// Returns the canonical upper-right resting body center for `pointer`.
+    /// Returns the canonical upper-right resting body center for `pointer` (clamped inside `allowedBounds`).
     public func canonicalPerchCenter(for pointer: CGPoint) -> CGPoint {
-        Self.computeAlignedBodyCenter(
+        clampToBounds(Self.computeAlignedBodyCenter(
             pointer: pointer,
             clip: .idle,
             yaw: Self.canonicalRestYaw,
             followMode: followMode,
             pixelsPerUnit: pixelsPerUnit
+        ))
+    }
+
+    private func clampToBounds(_ pt: CGPoint) -> CGPoint {
+        guard let b = allowedBounds else { return pt }
+        return CGPoint(
+            x: min(max(pt.x, b.minX), b.maxX),
+            y: min(max(pt.y, b.minY), b.maxY)
         )
     }
 
@@ -1073,13 +1114,13 @@ public final class CatStateMachine: @unchecked Sendable {
         perchState = .none
         stopRollImmediately()
 
-        let clickCenter = Self.computeAlignedBodyCenter(
+        let clickCenter = clampToBounds(Self.computeAlignedBodyCenter(
             pointer: pointerPosition,
             clip: clip,
             yaw: yaw,
             followMode: followMode,
             pixelsPerUnit: pixelsPerUnit
-        )
+        ))
         let dist = hypot(Double(clickCenter.x - position.x), Double(clickCenter.y - position.y))
         if dist > 42.0 {
             // Far-away click (`e3_farclick`): dash straight to the dot and strike on arrival!

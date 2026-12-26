@@ -158,15 +158,19 @@ public struct CustomCoatFileDocument: Codable, Equatable, Sendable {
 }
 
 public enum CustomCoatStore {
-    public static var fileURL: URL {
-        if let override = ProcessInfo.processInfo.environment["CATCURSOR_CUSTOM_COATS"], !override.isEmpty {
-            return URL(fileURLWithPath: override)
-        }
+    private static let cachedDefaultFileURL: URL = {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         return appSupport
             .appendingPathComponent("CatCursor", isDirectory: true)
             .appendingPathComponent("custom-coats.json")
+    }()
+
+    public static var fileURL: URL {
+        if let override = ProcessInfo.processInfo.environment["CATCURSOR_CUSTOM_COATS"], !override.isEmpty {
+            return URL(fileURLWithPath: override)
+        }
+        return cachedDefaultFileURL
     }
 
     public static func ensureDirectoryExists() {
@@ -208,11 +212,27 @@ public enum CustomCoatStore {
     }
 
     public static func parseHexColor(_ hexString: String, fallback: CGColor) -> CGColor {
-        let trimmed = hexString.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "#", with: "")
-        guard trimmed.count == 6, let val = UInt32(trimmed, radix: 16) else {
-            return fallback
+        var val: UInt32 = 0
+        var digits = 0
+        for byte in hexString.utf8 {
+            if byte == 0x23 || byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D {
+                continue
+            }
+            let nibble: UInt32
+            if byte >= 0x30 && byte <= 0x39 {
+                nibble = UInt32(byte - 0x30)
+            } else if byte >= 0x41 && byte <= 0x46 {
+                nibble = UInt32(byte - 0x41 + 10)
+            } else if byte >= 0x61 && byte <= 0x66 {
+                nibble = UInt32(byte - 0x61 + 10)
+            } else {
+                return fallback
+            }
+            val = (val << 4) | nibble
+            digits += 1
+            if digits > 6 { return fallback }
         }
+        guard digits == 6 else { return fallback }
         let r = CGFloat((val >> 16) & 0xFF) / 255.0
         let g = CGFloat((val >> 8) & 0xFF) / 255.0
         let b = CGFloat(val & 0xFF) / 255.0

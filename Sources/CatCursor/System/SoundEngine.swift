@@ -104,12 +104,14 @@ private final class AudioPlayback: @unchecked Sendable {
 
     var enabled: Bool = true {
         didSet {
+            guard enabled != oldValue else { return }
             if !enabled {
                 fadeOutAllLoops(immediate: true)
                 stopFallVoice()
-                if isEngineStarted {
-                    engine.stop()
+                // Never kill an actively ringing alarm meow sequence when muted!
+                if isEngineStarted && CACurrentMediaTime() >= alarmActiveUntil {
                     isEngineStarted = false
+                    engine.stop()
                 }
             }
         }
@@ -118,7 +120,12 @@ private final class AudioPlayback: @unchecked Sendable {
     var masterVolume: Float = 0.65 {
         didSet {
             if isGraphBuilt {
-                engine.mainMixerNode.outputVolume = min(max(masterVolume, 0), 1)
+                let targetVol = min(max(masterVolume, 0), 1)
+                if CACurrentMediaTime() < alarmActiveUntil {
+                    engine.mainMixerNode.outputVolume = max(targetVol, 0.78)
+                } else {
+                    engine.mainMixerNode.outputVolume = targetVol
+                }
             }
         }
     }
@@ -133,6 +140,8 @@ private final class AudioPlayback: @unchecked Sendable {
     private var isGraphBuilt = false
     private var isEngineStarted = false
     private var lastAudioActivityAt: CFTimeInterval = 0
+    /// Protects active alarm reminder meows so muting or `settings.clearReminder()` NEVER silences the alarm.
+    private var alarmActiveUntil: CFTimeInterval = 0
 
     // Single lazy-decoded buffer per SoundID (looping sounds store only their trimmed loop slice — no duplicates!)
     private var buffers: [SoundID: AVAudioPCMBuffer] = [:]
@@ -148,10 +157,6 @@ private final class AudioPlayback: @unchecked Sendable {
     private var lastSyncedClip: CatClip?
     private var sleepEnteredAt: CFTimeInterval = -1e9
     private var purrPreviewStopWork: DispatchWorkItem?
-
-    init() {
-        // Defer AVAudioEngine graph setup and MP3 decoding until the first sound is actually played!
-    }
 
     /// Verifies that all 14 bundled MP3 assets exist and decode cleanly (used by `--verify-audio`).
     var loadedAssetCount: Int {
@@ -240,7 +245,8 @@ private final class AudioPlayback: @unchecked Sendable {
         }
     }
 
-    /// Plays a guaranteed loud reminder meow (3-beat alarm sequence), even if regular sound effects are muted.
+    /// Plays a guaranteed loud reminder meow (3-beat alarm sequence), even if regular cat sounds
+    /// are muted, volume is 0%, the cat is paused, or the audio engine was stopped while idle.
     func playReminderMeow(stepIndex: Int) {
         ensureStarted()
         guard isEngineStarted else { return }
@@ -251,13 +257,12 @@ private final class AudioPlayback: @unchecked Sendable {
         guard let buf = buffer(for: chosen) else { return }
 
         let now = CACurrentMediaTime()
+        alarmActiveUntil = max(alarmActiveUntil, now + 4.5)
         lastGroupPlayTime["meow"] = now
         lastAudioActivityAt = now
 
-        let alarmVol = max(masterVolume, 0.72)
-        if engine.mainMixerNode.outputVolume < alarmVol {
-            engine.mainMixerNode.outputVolume = alarmVol
-        }
+        let alarmVol = max(min(max(masterVolume, 0), 1), 0.78)
+        engine.mainMixerNode.outputVolume = alarmVol
 
         let pitchSteps: [Float] = [0.97, 1.03, 1.10]
         let stepMul = pitchSteps[min(max(stepIndex, 0), pitchSteps.count - 1)]
@@ -275,6 +280,8 @@ private final class AudioPlayback: @unchecked Sendable {
     func syncState(clip: CatClip, coat newCoat: CatCoat, dt: Double, active: Bool) {
         self.coat = newCoat
 
+        let now = CACurrentMediaTime()
+
         guard active, enabled, masterVolume > 0.01 else {
             if lastSyncedClip != nil {
                 lastSyncedClip = nil
@@ -282,10 +289,23 @@ private final class AudioPlayback: @unchecked Sendable {
             fadeOutAllLoops(immediate: !enabled)
             stopFallVoice()
             advanceLoopFades(dt: dt)
+            // After an alarm finishes while muted/paused, cleanly restore volume & stop the idle engine
+            if isEngineStarted && now >= alarmActiveUntil && now - lastAudioActivityAt > 4.0 {
+                if isGraphBuilt {
+                    engine.mainMixerNode.outputVolume = min(max(masterVolume, 0), 1)
+                }
+                isEngineStarted = false
+                engine.stop()
+            }
             return
         }
 
-        let now = CACurrentMediaTime()
+        if isGraphBuilt && now >= alarmActiveUntil {
+            let desired = min(max(masterVolume, 0), 1)
+            if abs(engine.mainMixerNode.outputVolume - desired) > 0.01 {
+                engine.mainMixerNode.outputVolume = desired
+            }
+        }
 
         // 1. State transition triggers (`mV.change(O, oA)`)
         if clip != lastSyncedClip {
@@ -319,14 +339,14 @@ private final class AudioPlayback: @unchecked Sendable {
 
         advanceLoopFades(dt: dt)
 
-        // Avoid frequent cold starts while the user switches windows.
+        // Keep AVAudioEngine warm for 45s of silence so normal clicks never hit cold CoreAudio HAL startup
         if isEngineStarted {
             let anyLoopPlaying = loopChannels.values.contains(where: \.isPlaying)
-            if anyLoopPlaying {
+            if anyLoopPlaying || now < alarmActiveUntil {
                 lastAudioActivityAt = now
             } else if now - lastAudioActivityAt > 45.0 {
-                engine.stop()
                 isEngineStarted = false
+                engine.stop()
             }
         }
     }
@@ -532,17 +552,15 @@ private final class AudioPlayback: @unchecked Sendable {
 
     private func ensureStarted() {
         buildGraphIfNeeded()
-        if engine.isRunning {
-            isEngineStarted = true
-            return
+        if !engine.isRunning {
+            do {
+                try engine.start()
+            } catch {
+                isEngineStarted = false
+                return
+            }
         }
-        do {
-            try engine.start()
-            isEngineStarted = true
-            lastAudioActivityAt = CACurrentMediaTime()
-        } catch {
-            isEngineStarted = false
-        }
+        isEngineStarted = true
     }
 
     // MARK: - Asset Loading & Loop Slicing

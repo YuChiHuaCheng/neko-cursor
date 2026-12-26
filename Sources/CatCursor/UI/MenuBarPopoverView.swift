@@ -217,15 +217,177 @@ public final class CatStaticCanvasView: NSView {
     }
 }
 
+private struct MenuCardContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        let next = nextValue()
+        if next > 0 { value = next }
+    }
+}
+
+/// Click-to-edit numeric 2-digit field used inside the split Hour / Minute rounded boxes.
+/// Only mounted while actively clicked so opening the menu NEVER auto-selects any time box!
+private struct InlineTimeDigitField: NSViewRepresentable {
+    let initialValue: Int
+    let range: ClosedRange<Int>
+    let onLiveChange: (Int) -> Void
+    let onCommit: (Int, Bool) -> Void // (clampedValue, moveNext)
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let tf = NSTextField(string: String(format: "%02d", initialValue))
+        tf.isBordered = false
+        tf.isBezeled = false
+        tf.drawsBackground = false
+        tf.backgroundColor = .clear
+        tf.focusRingType = .none
+        tf.alignment = .center
+        tf.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+        tf.textColor = NSColor(srgbRed: 0.02, green: 0.02, blue: 0.02, alpha: 1.0)
+        tf.delegate = context.coordinator
+        context.coordinator.currentValue = initialValue
+        DispatchQueue.main.async {
+            guard let win = tf.window else { return }
+            win.makeFirstResponder(tf)
+            tf.selectText(nil)
+        }
+        return tf
+    }
+
+    func updateNSView(_ nsView: NSTextField, context: Context) {
+        context.coordinator.parent = self
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: InlineTimeDigitField
+        var currentValue: Int = 0
+        private var hasCommitted = false
+
+        init(_ parent: InlineTimeDigitField) {
+            self.parent = parent
+            self.currentValue = parent.initialValue
+        }
+
+        func controlTextDidChange(_ obj: Notification) {
+            guard let tf = obj.object as? NSTextField else { return }
+            let digits = String(tf.stringValue.filter(\.isNumber).prefix(2))
+            if digits != tf.stringValue {
+                tf.stringValue = digits
+            }
+            if let v = Int(digits) {
+                let clamped = min(max(v, parent.range.lowerBound), parent.range.upperBound)
+                currentValue = clamped
+                parent.onLiveChange(clamped)
+            }
+        }
+
+        func controlTextDidEndEditing(_ obj: Notification) {
+            guard !hasCommitted else { return }
+            hasCommitted = true
+            if let tf = obj.object as? NSTextField, let v = Int(tf.stringValue) {
+                currentValue = min(max(v, parent.range.lowerBound), parent.range.upperBound)
+            }
+            parent.onCommit(currentValue, false)
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            let span = parent.range.upperBound - parent.range.lowerBound + 1
+            if commandSelector == #selector(NSResponder.moveUp(_:)) {
+                let next = parent.range.lowerBound + ((currentValue - parent.range.lowerBound + 1) % span)
+                currentValue = next
+                control.stringValue = String(format: "%02d", next)
+                textView.selectAll(nil)
+                parent.onLiveChange(next)
+                return true
+            }
+            if commandSelector == #selector(NSResponder.moveDown(_:)) {
+                let next = parent.range.lowerBound + ((currentValue - parent.range.lowerBound - 1 + span) % span)
+                currentValue = next
+                control.stringValue = String(format: "%02d", next)
+                textView.selectAll(nil)
+                parent.onLiveChange(next)
+                return true
+            }
+            if commandSelector == #selector(NSResponder.insertTab(_:)) {
+                guard !hasCommitted else { return true }
+                hasCommitted = true
+                if let v = Int(control.stringValue) {
+                    currentValue = min(max(v, parent.range.lowerBound), parent.range.upperBound)
+                }
+                parent.onCommit(currentValue, true)
+                return true
+            }
+            if commandSelector == #selector(NSResponder.insertNewline(_:))
+                || commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+                guard !hasCommitted else { return true }
+                hasCommitted = true
+                if commandSelector == #selector(NSResponder.insertNewline(_:)),
+                   let v = Int(control.stringValue) {
+                    currentValue = min(max(v, parent.range.lowerBound), parent.range.upperBound)
+                }
+                parent.onCommit(currentValue, false)
+                return true
+            }
+            return false
+        }
+    }
+}
+
+/// Ephemeral per-open UI state for `MenuBarPopoverView` (uses `ObservableObject` so CommandLineTools
+/// builds cleanly without requiring Xcode's SwiftUIMacros plugin).
+@MainActor
+public final class MenuBarPopoverUIState: ObservableObject {
+    public enum TimeEditField: Equatable {
+        case hour
+        case minute
+    }
+
+    @Published public var measuredContentHeight: CGFloat = 0
+    @Published public var activeTimeField: TimeEditField? = nil
+
+    public init() {}
+}
+
 /// Primary macOS Menu Bar control panel for Cat cursor.
 public struct MenuBarPopoverView: View {
     @ObservedObject public var settings: AppSettings
+    @ObservedObject public var uiState: MenuBarPopoverUIState
     public let isAccessibilityTrusted: Bool
+    public var panelHeight: CGFloat = 840
+    public var maxCardHeight: CGFloat = 820
     public let onTriggerClip: (CatClip) -> Void
     public let onOpenInspector: () -> Void
     public let onOpenAccessibility: () -> Void
     public let onQuit: () -> Void
     public var onContentHeightChange: ((CGFloat) -> Void)? = nil
+
+    public init(
+        settings: AppSettings,
+        uiState: MenuBarPopoverUIState = MenuBarPopoverUIState(),
+        isAccessibilityTrusted: Bool,
+        panelHeight: CGFloat = 840,
+        maxCardHeight: CGFloat = 820,
+        onTriggerClip: @escaping (CatClip) -> Void,
+        onOpenInspector: @escaping () -> Void,
+        onOpenAccessibility: @escaping () -> Void,
+        onQuit: @escaping () -> Void,
+        onContentHeightChange: ((CGFloat) -> Void)? = nil
+    ) {
+        self.settings = settings
+        self.uiState = uiState
+        self.isAccessibilityTrusted = isAccessibilityTrusted
+        self.panelHeight = panelHeight
+        self.maxCardHeight = maxCardHeight
+        self.onTriggerClip = onTriggerClip
+        self.onOpenInspector = onOpenInspector
+        self.onOpenAccessibility = onOpenAccessibility
+        self.onQuit = onQuit
+        self.onContentHeightChange = onContentHeightChange
+    }
 
     private let quickTriggers: [(label: String, icon: String, clip: CatClip)] = [
         ("喵呜", "waveform", .meow),
@@ -236,30 +398,66 @@ public struct MenuBarPopoverView: View {
         ("睡觉", "moon.zzz.fill", .sleep)
     ]
 
+    private var estimatedInitialHeight: CGFloat {
+        var h: CGFloat = 338
+        if settings.showCoatSection { h += settings.customCoats.isEmpty ? 185 : 265 }
+        if settings.showSizeSection { h += 165 }
+        if settings.showAudioSection { h += 125 }
+        if settings.showReminderSection { h += 78 }
+        if settings.showQuickActionsSection { h += 82 }
+        return min(h, maxCardHeight)
+    }
+
+    private var visibleCardHeight: CGFloat {
+        let natural = uiState.measuredContentHeight > 1 ? uiState.measuredContentHeight : estimatedInitialHeight
+        return min(natural, maxCardHeight)
+    }
+
     public var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            headerSection
-            coatSection
-            sizeAndModeSection
-            behaviorAndAudioSection
-            reminderSection
-            quickActionsSection
-            footerSection
-        }
-        .padding(14)
-        .frame(width: 360, alignment: .top)
-        .fixedSize(horizontal: true, vertical: true)
-        .background(
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { onContentHeightChange?(geo.size.height) }
-                    .onChange(of: geo.size.height) { newHeight in
-                        onContentHeightChange?(newHeight)
+        VStack(spacing: 0) {
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 8) {
+                    headerSection
+                    coatSection
+                    sizeAndModeSection
+                    behaviorAndAudioSection
+                    reminderSection
+                    quickActionsSection
+                    footerSection
+                }
+                .padding(14)
+                .frame(width: 360, alignment: .top)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear
+                            .preference(key: MenuCardContentHeightKey.self, value: geo.size.height)
                     }
+                )
             }
-        )
-        .frame(minWidth: 360, maxWidth: 360, maxHeight: .infinity, alignment: .top)
-        .background(CatTheme.ground)
+            .frame(width: 360, height: visibleCardHeight, alignment: .top)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(CatTheme.ground)
+                    .shadow(color: Color.black.opacity(0.22), radius: 14, x: 0, y: 6)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(Color.black.opacity(0.08), lineWidth: 0.8)
+            )
+            .onPreferenceChange(MenuCardContentHeightKey.self) { newHeight in
+                guard newHeight > 1 else { return }
+                if abs(uiState.measuredContentHeight - newHeight) > 0.5 {
+                    uiState.measuredContentHeight = newHeight
+                }
+                onContentHeightChange?(min(newHeight, maxCardHeight))
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .frame(width: 392, height: panelHeight, alignment: .top)
         .foregroundStyle(CatTheme.ink)
     }
 
@@ -435,6 +633,7 @@ public struct MenuBarPopoverView: View {
                         }
                     }
                 }
+                .frame(height: 60)
             }
 
             Divider().overlay(CatTheme.line)
@@ -792,13 +991,14 @@ public struct MenuBarPopoverView: View {
                 HStack(spacing: 6) {
                     ForEach([(5, "5分钟"), (15, "15分钟"), (30, "30分钟"), (60, "1小时")], id: \.0) { mins, label in
                         Button {
+                            uiState.activeTimeField = nil
                             settings.setReminder(minutesFromNow: mins)
                         } label: {
                             Text(label)
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 5)
+                                .frame(height: 23)
                                 .background(CatTheme.ground, in: Capsule())
                                 .foregroundStyle(CatTheme.ink)
                         }
@@ -810,18 +1010,31 @@ public struct MenuBarPopoverView: View {
                     Text("指定时间")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(CatTheme.text)
-                    DatePicker(
-                        "",
-                        selection: $settings.reminderPickerDate,
-                        displayedComponents: .hourAndMinute
-                    )
-                    .labelsHidden()
-                    .datePickerStyle(.field)
-                    .frame(width: 82)
+
+                    HStack(spacing: 5) {
+                        timePartBox(
+                            field: .hour,
+                            value: pickerHour,
+                            range: 0...23,
+                            onChange: { updatePickerClock(hour: $0, minute: pickerMinute) }
+                        )
+                        Text(":")
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundStyle(CatTheme.ink)
+                            .fixedSize()
+                            .offset(y: -0.5)
+                        timePartBox(
+                            field: .minute,
+                            value: pickerMinute,
+                            range: 0...59,
+                            onChange: { updatePickerClock(hour: pickerHour, minute: $0) }
+                        )
+                    }
 
                     Spacer()
 
                     Button {
+                        uiState.activeTimeField = nil
                         settings.setReminder(clockTime: settings.reminderPickerDate)
                     } label: {
                         HStack(spacing: 4) {
@@ -831,7 +1044,7 @@ public struct MenuBarPopoverView: View {
                                 .font(.system(size: 11, weight: .semibold))
                         }
                         .padding(.horizontal, 11)
-                        .padding(.vertical, 5)
+                        .frame(height: 23)
                         .background(CatTheme.amber, in: Capsule())
                         .foregroundStyle(CatTheme.ink)
                     }
@@ -842,6 +1055,71 @@ public struct MenuBarPopoverView: View {
         .padding(11)
         .background(CatTheme.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .clipped()
+    }
+
+    private var pickerHour: Int {
+        Calendar.current.component(.hour, from: settings.reminderPickerDate)
+    }
+
+    private var pickerMinute: Int {
+        Calendar.current.component(.minute, from: settings.reminderPickerDate)
+    }
+
+    private func updatePickerClock(hour: Int, minute: Int) {
+        let cal = Calendar.current
+        var comps = cal.dateComponents([.year, .month, .day], from: settings.reminderPickerDate)
+        comps.hour = min(max(hour, 0), 23)
+        comps.minute = min(max(minute, 0), 59)
+        comps.second = 0
+        if let updated = cal.date(from: comps) {
+            settings.reminderPickerDate = updated
+        }
+    }
+
+    @ViewBuilder
+    private func timePartBox(
+        field: MenuBarPopoverUIState.TimeEditField,
+        value: Int,
+        range: ClosedRange<Int>,
+        onChange: @escaping (Int) -> Void
+    ) -> some View {
+        let isEditing = (uiState.activeTimeField == field)
+        ZStack {
+            if isEditing {
+                InlineTimeDigitField(
+                    initialValue: value,
+                    range: range,
+                    onLiveChange: { onChange($0) },
+                    onCommit: { finalVal, moveNext in
+                        onChange(finalVal)
+                        if moveNext && field == .hour {
+                            uiState.activeTimeField = .minute
+                        } else if uiState.activeTimeField == field {
+                            uiState.activeTimeField = nil
+                        }
+                    }
+                )
+                .frame(width: 32, height: 15)
+            } else {
+                Text(String(format: "%02d", value))
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(CatTheme.ink)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        uiState.activeTimeField = field
+                    }
+            }
+        }
+        .frame(width: 42, height: 23)
+        .background(
+            RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                .fill(isEditing ? CatTheme.paper : CatTheme.ground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                .stroke(isEditing ? CatTheme.amber : Color.clear, lineWidth: 1.5)
+        )
     }
 
     private static func formatClockTime(_ date: Date) -> String {

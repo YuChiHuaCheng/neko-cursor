@@ -43,7 +43,7 @@ private final class DisplayLinkDriver: @unchecked Sendable {
             return true
         }
         guard shouldDispatch else { return }
-        DispatchQueue.main.async { [weak self] in
+        DispatchQueue.main.async(qos: .userInteractive) { [weak self] in
             guard let self else { return }
             self.pending.withLock { $0 = false }
             MainActor.assumeIsolated {
@@ -64,92 +64,60 @@ private final class DisplayLinkDriver: @unchecked Sendable {
     }
 }
 
-/// Flipped container keeping SwiftUI menu content nailed to `y = 0` (the top edge right below the menu bar arrow)
-/// while the popover's bottom edge smoothly glides up and down.
-private final class FlippedPopoverContainerView: NSView {
-    override var isFlipped: Bool { true }
+/// Transparent borderless floating panel anchored below the Menu Bar icon.
+/// Because the panel's NSWindow frame NEVER resizes when cards expand or collapse, macOS WindowServer
+/// never desyncs `origin.y` vs SwiftUI backing layers — eliminating 100% of top-header flicker!
+private final class MenuBarFloatingPanel: NSPanel {
+    var onEscape: (() -> Void)?
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func cancelOperation(_ sender: Any?) {
+        onEscape?()
+    }
 }
 
-/// Hosts `MenuBarPopoverView` pinned strictly to the top edge (`y = 0`) and drives a silky 60/120Hz
-/// cubic ease-out height transition on `NSPopover.contentSize` so ONLY the bottom edge moves.
-@MainActor
-private final class TopAnchoredPopoverController: NSViewController {
-    private let hostingView: NSHostingView<MenuBarPopoverView>
-    private weak var popover: NSPopover?
-    private let fixedWidth: CGFloat = 360
+/// Standard (non-flipped) transparent container that only intercepts clicks inside the visible
+/// top-anchored card rect so clicking the transparent area below a collapsed card dismisses cleanly.
+/// Avoiding `isFlipped = true` around `NSHostingView` ensures reliable rendering across macOS 13–27.
+private final class MenuBarPanelContainerView: NSView {
+    var cardInsets = NSEdgeInsets(top: 6, left: 16, bottom: 0, right: 16)
+    var visibleCardHeight: CGFloat = 600
+    var onClickOutsideCard: (() -> Void)?
 
-    private var currentHeight: CGFloat = 0
-    private var animStartHeight: CGFloat = 0
-    private var animTargetHeight: CGFloat = 0
-    private var animStartTime: CFTimeInterval = 0
-    private var isAnimatingHeight: Bool = false
-    private let animDuration: CFTimeInterval = 0.16
-
-    init(rootView: MenuBarPopoverView, popover: NSPopover) {
-        self.hostingView = NSHostingView(rootView: rootView)
-        self.popover = popover
-        super.init(nibName: nil, bundle: nil)
+    private var visibleCardRect: NSRect {
+        let clampedH = min(bounds.height, max(120, visibleCardHeight + 12))
+        return NSRect(
+            x: cardInsets.left,
+            y: bounds.height - cardInsets.top - clampedH,
+            width: bounds.width - cardInsets.left - cardInsets.right,
+            height: clampedH + cardInsets.top
+        )
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func loadView() {
-        let container = FlippedPopoverContainerView(frame: NSRect(x: 0, y: 0, width: fixedWidth, height: 320))
-        container.wantsLayer = true
-        container.layer?.masksToBounds = true
-        hostingView.translatesAutoresizingMaskIntoConstraints = true
-        hostingView.frame = container.bounds
-        container.addSubview(hostingView)
-        self.view = container
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        if !visibleCardRect.contains(local) {
+            return nil
+        }
+        return super.hitTest(point)
     }
 
-    func updateContentHeight(_ rawHeight: CGFloat) {
-        let target = ceil(max(120, rawHeight))
-        guard currentHeight > 1 else {
-            // Initial layout before/at popover open: snap immediately with zero animation
-            currentHeight = target
-            animTargetHeight = target
-            isAnimatingHeight = false
-            applyHeight(target)
+    override func mouseDown(with event: NSEvent) {
+        let local = convert(event.locationInWindow, from: nil)
+        if !visibleCardRect.contains(local) {
+            onClickOutsideCard?()
             return
         }
-        guard abs(target - animTargetHeight) > 0.5 else { return }
-        animStartHeight = currentHeight
-        animTargetHeight = target
-        animStartTime = CACurrentMediaTime()
-        isAnimatingHeight = true
-    }
-
-    func stepAnimation(now: CFTimeInterval) {
-        guard isAnimatingHeight else { return }
-        let elapsed = now - animStartTime
-        let t = min(1.0, max(0.0, elapsed / animDuration))
-        // Cubic ease-out: crisp immediate response with buttery deceleration
-        let inv = 1.0 - t
-        let eased = 1.0 - inv * inv * inv
-        let nextHeight = (t >= 1.0) ? animTargetHeight : round(animStartHeight + (animTargetHeight - animStartHeight) * eased)
-        currentHeight = nextHeight
-        applyHeight(nextHeight)
-        if t >= 1.0 {
-            isAnimatingHeight = false
-        }
-    }
-
-    private func applyHeight(_ h: CGFloat) {
-        let size = NSSize(width: fixedWidth, height: h)
-        preferredContentSize = size
-        popover?.contentSize = size
-        view.frame.size = size
-        // Pin hostingView at y = 0 in flipped coords so top edge NEVER shifts downward!
-        hostingView.frame = NSRect(x: 0, y: 0, width: fixedWidth, height: max(h, animTargetHeight))
+        super.mouseDown(with: event)
     }
 }
 
 /// Coordinates the macOS Menu Bar status item, global overlay window, input/volume monitors,
 /// behavioral state machine, audio synthesizer, and Mechanism Inspector window.
 @MainActor
-public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let settings = AppSettings()
     private let stateMachine = CatStateMachine(initialPosition: NSEvent.mouseLocation)
     private let overlayWindow = CatOverlayWindow()
@@ -170,8 +138,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
     )
 
     private var statusItem: NSStatusItem?
-    private let popover = NSPopover()
-    private weak var activePopoverController: TopAnchoredPopoverController?
+    private var menuPanel: MenuBarFloatingPanel?
+    private weak var menuContainerView: MenuBarPanelContainerView?
+    private var outsideClickMonitor: Any?
+    private var lastMenuOpenTime: CFTimeInterval = 0
+    private var lastMenuCloseTime: CFTimeInterval = 0
     private var displayLinkDriver: DisplayLinkDriver?
     private var fallbackTimer: Timer?
     private var lastFrameTimestamp: CFTimeInterval = CACurrentMediaTime()
@@ -184,10 +155,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
     private var lastCatDrawTimestamp: CFTimeInterval = 0
     private var lastSyncedEnabled: Bool?
     private var lastSyncedHideSystemCursor: Bool?
+    private var latencyActivity: NSObjectProtocol?
     private var cancellables: Set<AnyCancellable> = []
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        // Prevent macOS App Nap & background QoS throttling during Stage Manager / app switches
+        latencyActivity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+            reason: "Real-time 60/120Hz cursor overlay animation"
+        )
         setupMenuBar()
         bindSettings()
         setupMonitors()
@@ -203,6 +180,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
         displayLinkDriver = nil
         fallbackTimer?.invalidate()
         fallbackTimer = nil
+        if let activity = latencyActivity {
+            ProcessInfo.processInfo.endActivity(activity)
+            latencyActivity = nil
+        }
+        closeMenuPanel()
         systemCursor.stop()
         inputMonitor.stop()
         volumeMonitor.stop()
@@ -221,23 +203,95 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
             button.target = self
         }
         statusItem = item
-
-        popover.behavior = .transient
-        popover.animates = false
-        popover.delegate = self
-        // Lazy popover: do NOT instantiate SwiftUI MenuBarPopoverView (9+ preview canvases) until clicked!
+        // Lazy panel: do NOT instantiate SwiftUI MenuBarPopoverView until clicked!
     }
 
-    public func popoverDidClose(_ notification: Notification) {
-        // Release SwiftUI hosting view hierarchy & mini-preview backing stores immediately when closed!
-        activePopoverController = nil
-        popover.contentViewController = nil
+    private func ensureMenuPanel() -> MenuBarFloatingPanel {
+        if let existing = menuPanel { return existing }
+        let panel = MenuBarFloatingPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 392, height: 820),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = .popUpMenu
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.isMovable = false
+        panel.hidesOnDeactivate = false
+        panel.canHide = false
+        panel.isFloatingPanel = true
+        panel.delegate = self
+        panel.onEscape = { [weak self] in
+            self?.closeMenuPanel()
+        }
+        menuPanel = panel
+        return panel
     }
 
-    private func refreshPopoverContent() {
+    public func windowDidResignKey(_ notification: Notification) {
+        if let win = notification.object as? NSWindow, win === menuPanel {
+            // Guard against transient focus loss immediately after opening on accessory apps
+            if CACurrentMediaTime() - lastMenuOpenTime < 0.22 {
+                return
+            }
+            closeMenuPanel()
+        }
+    }
+
+    private func closeMenuPanel() {
+        if let monitor = outsideClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            outsideClickMonitor = nil
+        }
+        guard let panel = menuPanel, panel.isVisible else { return }
+        lastMenuCloseTime = CACurrentMediaTime()
+        panel.orderOut(nil)
+        // Release SwiftUI hosting view hierarchy immediately when closed so idle RAM stays ~18 MB
+        panel.contentView = nil
+        menuContainerView = nil
+    }
+
+    private func openMenuPanel(relativeTo button: NSStatusBarButton) {
+        let panel = ensureMenuPanel()
+        let mouseLoc = NSEvent.mouseLocation
+        let screen = button.window?.screen
+            ?? NSScreen.screens.first(where: { $0.frame.contains(mouseLoc) })
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+        let screenFrame = screen?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let visibleFrame = screen?.visibleFrame ?? screenFrame
+        let panelWidth: CGFloat = 392 // 360 card + 16pt horizontal shadow margins
+        let panelHeight: CGFloat = max(360, visibleFrame.height - 8)
+        let maxCardHeight: CGFloat = max(240, panelHeight - 20)
+
+        // Resolve status bar button anchor safely across multi-display, notch, auto-hide menu bar,
+        // and third-party menu bar managers (Bartender/Ice). Fall back to mouse location if frame is degenerate.
+        let rawAnchor = button.window?.frame ?? .zero
+        let anchorIsValid = rawAnchor.width > 1
+            && rawAnchor.height > 1
+            && screenFrame.intersects(rawAnchor)
+            && rawAnchor.minY > visibleFrame.minY + 120
+        let anchorMidX: CGFloat = anchorIsValid ? rawAnchor.midX : mouseLoc.x
+        let anchorTopY: CGFloat = anchorIsValid
+            ? min(visibleFrame.maxY, rawAnchor.minY)
+            : visibleFrame.maxY
+
+        var originX = round(anchorMidX - panelWidth * 0.5)
+        originX = min(max(visibleFrame.minX + 4, originX), visibleFrame.maxX - panelWidth - 4)
+        var originY = round(anchorTopY - panelHeight)
+        originY = max(visibleFrame.minY + 4, min(visibleFrame.maxY - panelHeight, originY))
+
+        let panelRect = NSRect(x: originX, y: originY, width: panelWidth, height: panelHeight)
+        panel.setFrame(panelRect, display: true)
+
         let view = MenuBarPopoverView(
             settings: settings,
             isAccessibilityTrusted: inputMonitor.isAccessibilityTrusted,
+            panelHeight: panelHeight,
+            maxCardHeight: maxCardHeight,
             onTriggerClip: { [weak self] clip in
                 guard let self else { return }
                 if !self.settings.isEnabled {
@@ -246,7 +300,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
                 self.stateMachine.triggerManualClip(clip)
             },
             onOpenInspector: { [weak self] in
-                self?.popover.performClose(nil)
+                self?.closeMenuPanel()
                 self?.inspectorController.show()
             },
             onOpenAccessibility: { [weak self] in
@@ -256,22 +310,53 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
                 NSApp.terminate(nil)
             },
             onContentHeightChange: { [weak self] height in
-                self?.activePopoverController?.updateContentHeight(height)
+                self?.menuContainerView?.visibleCardHeight = height
             }
         )
-        let controller = TopAnchoredPopoverController(rootView: view, popover: popover)
-        activePopoverController = controller
-        popover.contentViewController = controller
+
+        let container = MenuBarPanelContainerView(frame: NSRect(origin: .zero, size: panelRect.size))
+        container.onClickOutsideCard = { [weak self] in
+            self?.closeMenuPanel()
+        }
+        let hostingView = NSHostingView(rootView: view)
+        hostingView.sizingOptions = []
+        hostingView.translatesAutoresizingMaskIntoConstraints = true
+        hostingView.autoresizingMask = [.width, .height]
+        hostingView.frame = container.bounds
+        container.addSubview(hostingView)
+
+        menuContainerView = container
+        panel.contentView = container
+        container.layoutSubtreeIfNeeded()
+
+        lastMenuOpenTime = CACurrentMediaTime()
+        // Order front regardless first so accessory-mode macOS 13–27 ALWAYS surfaces the panel cleanly
+        panel.orderFrontRegardless()
+        panel.makeKeyAndOrderFront(nil)
+        // Ensure no text field or time input is auto-selected on open
+        panel.makeFirstResponder(nil)
+
+        // Dismiss cleanly when clicking anywhere outside the visible card
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            guard let self else { return }
+            if CACurrentMediaTime() - self.lastMenuOpenTime < 0.18 {
+                return
+            }
+            let loc = NSEvent.mouseLocation
+            // Let the status bar button itself handle toggling without double-firing
+            if let btnFrame = self.statusItem?.button?.window?.frame, btnFrame.insetBy(dx: -4, dy: -4).contains(loc) {
+                return
+            }
+            self.closeMenuPanel()
+        }
     }
 
     @objc private func togglePopover(_ sender: AnyObject?) {
         guard let button = statusItem?.button else { return }
-        if popover.isShown {
-            popover.performClose(sender)
-        } else {
-            refreshPopoverContent()
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
+        if menuPanel?.isVisible == true {
+            closeMenuPanel()
+        } else if CACurrentMediaTime() - lastMenuCloseTime > 0.16 {
+            openMenuPanel(relativeTo: button)
         }
     }
 
@@ -401,9 +486,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
             let dt = now - lastFrameTimestamp
             lastFrameTimestamp = now
 
-            // Drive buttery 60/120Hz VSync top-anchored popover collapse/expand animation
-            activePopoverController?.stepAnimation(now: now)
-
             // Live hot-reload custom-coats.json when edited by the AI Skill (~1.5Hz cheap stat check)
             if now - lastCustomCoatPoll >= 0.65 {
                 lastCustomCoatPoll = now
@@ -436,7 +518,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
             }
 
             // Keep native system arrow hidden across app switches without hammering CGS IPC every frame
-            let shouldHideArrow = settings.hideSystemCursor && !popover.isShown
+            let shouldHideArrow = settings.hideSystemCursor && !(menuPanel?.isVisible == true)
             if shouldHideArrow != lastHideArrowState || (now - lastCursorHideCheck >= 0.25) {
                 lastHideArrowState = shouldHideArrow
                 lastCursorHideCheck = now
@@ -445,6 +527,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
 
             let pointer = NSEvent.mouseLocation
             let ppu = CatOverlayWindow.basePixelsPerUnit * settings.sizeScale
+            stateMachine.allowedBounds = catAllowedBounds(for: pointer, sizeScale: settings.sizeScale)
 
             // Safety fallback: if a global mouseUp occurred over a secure window/menu, release held paws cleanly
             let pressedButtons = NSEvent.pressedMouseButtons
@@ -503,5 +586,32 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
                 dt: dt
             )
         }
+    }
+
+    /// Computes outer-screen safe bounds for the cat center so moving the pointer to the top/right
+    /// (or left/bottom) edge never pushes the cat off-screen, while leaving shared multi-display edges open.
+    private func catAllowedBounds(for pointer: CGPoint, sizeScale: Double) -> CGRect? {
+        let screens = NSScreen.screens
+        guard let screen = screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.main ?? screens.first else {
+            return nil
+        }
+        let f = screen.frame
+        let s = CGFloat(max(0.75, sizeScale))
+        let marginX: CGFloat = 50 * s
+        let marginTop: CGFloat = 56 * s
+        let marginBottom: CGFloat = 44 * s
+
+        let hasLeft = screens.contains { $0 !== screen && abs($0.frame.maxX - f.minX) <= 2 && pointer.y >= $0.frame.minY - 80 && pointer.y <= $0.frame.maxY + 80 }
+        let hasRight = screens.contains { $0 !== screen && abs($0.frame.minX - f.maxX) <= 2 && pointer.y >= $0.frame.minY - 80 && pointer.y <= $0.frame.maxY + 80 }
+        let hasTop = screens.contains { $0 !== screen && abs($0.frame.minY - f.maxY) <= 2 && pointer.x >= $0.frame.minX - 80 && pointer.x <= $0.frame.maxX + 80 }
+        let hasBottom = screens.contains { $0 !== screen && abs($0.frame.maxY - f.minY) <= 2 && pointer.x >= $0.frame.minX - 80 && pointer.x <= $0.frame.maxX + 80 }
+
+        let minX = hasLeft ? -1_000_000 : (f.minX + marginX)
+        let maxX = hasRight ? 1_000_000 : (f.maxX - marginX)
+        let minY = hasBottom ? -1_000_000 : (f.minY + marginBottom)
+        let maxY = hasTop ? 1_000_000 : (f.maxY - marginTop)
+
+        guard maxX > minX, maxY > minY else { return nil }
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 }

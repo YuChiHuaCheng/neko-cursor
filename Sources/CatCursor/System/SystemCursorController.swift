@@ -1,12 +1,16 @@
 import AppKit
 import CoreGraphics
 import Darwin
+import os
 
 /// Safely hides and restores the macOS system mouse pointer so the animated cat
 /// truly replaces your cursor across all desktop apps, with guaranteed restoration
 /// on pause, quit, or termination signals.
-@MainActor
-public final class SystemCursorController {
+///
+/// All CoreGraphics WindowServer cursor IPC (`CGCursorIsVisible`, `CGDisplayHideCursor`,
+/// `CGDisplayShowCursor`) runs off the main thread on a dedicated coalesced serial queue so
+/// Stage Manager / app-switch WindowServer locks NEVER stall the 60/120Hz cat animation loop.
+public final class SystemCursorController: @unchecked Sendable {
     private typealias DefaultConnFn = @convention(c) () -> Int32
     private typealias SetPropFn = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32
     private typealias CursorVisibleFn = @convention(c) () -> UInt32
@@ -31,8 +35,9 @@ public final class SystemCursorController {
         return unsafeBitCast(sym, to: CursorVisibleFn.self)
     }()
 
-    private var isHidden = false
-    private var appActivationObserver: NSObjectProtocol?
+    private let ipcQueue = DispatchQueue(label: "com.catcursor.cursor-ipc", qos: .utility)
+    private let pendingState = OSAllocatedUnfairLock(initialState: (desiredHide: false, scheduled: false))
+    private var isHiddenOnQueue = false
 
     public init() {
         // Ensure system cursor always returns on normal exit or termination signals
@@ -50,51 +55,69 @@ public final class SystemCursorController {
     }
 
     public func setHidden(_ shouldHide: Bool) {
-        if shouldHide {
-            hideIfNeeded()
-        } else {
-            restore()
+        enqueueUpdate(shouldHide: shouldHide)
+    }
+
+    /// Coalesced background check: macOS occasionally re-shows the arrow when switching apps
+    /// (e.g. via Stage Manager); re-hiding off the main thread avoids blocking VSync frames.
+    public func maintainHiddenState(shouldHide: Bool) {
+        enqueueUpdate(shouldHide: shouldHide)
+    }
+
+    public func restore() {
+        enqueueUpdate(shouldHide: false)
+    }
+
+    public func stop() {
+        pendingState.withLock {
+            $0.desiredHide = false
+            $0.scheduled = false
+        }
+        ipcQueue.sync {
+            if self.isHiddenOnQueue {
+                CGDisplayShowCursor(CGMainDisplayID())
+                self.isHiddenOnQueue = false
+            }
         }
     }
 
-    /// Called at 60Hz when active: macOS occasionally re-shows the arrow when switching apps;
-    /// if the system arrow became visible again while we want it hidden, cleanly re-hide it.
-    public func maintainHiddenState(shouldHide: Bool) {
+    private func enqueueUpdate(shouldHide: Bool) {
+        let shouldDispatch = pendingState.withLock { state -> Bool in
+            state.desiredHide = shouldHide
+            if state.scheduled { return false }
+            state.scheduled = true
+            return true
+        }
+        guard shouldDispatch else { return }
+
+        ipcQueue.async { [weak self] in
+            guard let self else { return }
+            let targetHide = self.pendingState.withLock { state -> Bool in
+                state.scheduled = false
+                return state.desiredHide
+            }
+            self.applyOnQueue(shouldHide: targetHide)
+        }
+    }
+
+    private func applyOnQueue(shouldHide: Bool) {
         guard shouldHide else {
-            if isHidden { restore() }
+            if isHiddenOnQueue {
+                CGDisplayShowCursor(CGMainDisplayID())
+                isHiddenOnQueue = false
+            }
             return
         }
         guard Self.isBackgroundCursorReady else { return }
 
-        if !isHidden {
-            hideIfNeeded()
+        if !isHiddenOnQueue {
+            if CGDisplayHideCursor(CGMainDisplayID()) == .success {
+                isHiddenOnQueue = true
+            }
         } else if let checkVisible = Self.cursorIsVisibleFn, checkVisible() != 0 {
             // Balance the internal display hide counter before re-hiding
             CGDisplayShowCursor(CGMainDisplayID())
             CGDisplayHideCursor(CGMainDisplayID())
         }
-    }
-
-    private func hideIfNeeded() {
-        guard Self.isBackgroundCursorReady else { return }
-        if !isHidden {
-            if CGDisplayHideCursor(CGMainDisplayID()) == .success {
-                isHidden = true
-            }
-        }
-    }
-
-    public func restore() {
-        guard isHidden else { return }
-        CGDisplayShowCursor(CGMainDisplayID())
-        isHidden = false
-    }
-
-    public func stop() {
-        if let observer = appActivationObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(observer)
-            appActivationObserver = nil
-        }
-        restore()
     }
 }
