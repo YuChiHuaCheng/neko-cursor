@@ -187,13 +187,14 @@ public enum CursorFollowMode: String, CaseIterable, Codable, Sendable, Identifia
         }
     }
 
-    /// Screen-space extra offset in points applied in addition to paw-hotspot alignment.
+    /// Screen-space extra offset in AppKit Y-up points applied in addition to paw-hotspot alignment
+    /// (positive X = right, positive Y = up, keeping companion cat consistently to the upper-right of the cursor).
     public var offsetPoints: CGPoint {
         switch self {
         case .onPointer:
             return .zero
         case .companion:
-            return CGPoint(x: 28, y: -22)
+            return CGPoint(x: 26, y: 20)
         }
     }
 }
