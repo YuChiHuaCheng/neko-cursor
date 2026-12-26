@@ -450,10 +450,17 @@ public final class CatStateMachine: @unchecked Sendable {
             activeOneShot = nil
             switchClip(to: .roll)
             pendingCues.append(.rollWhoosh)
+        case .loaf:
+            activeOneShot = nil
+            perchState = .settled
+            sitAnchorPointer = pointerPosition
+            idleDuration = 2.4
+            isDrowsySitting = false
+            switchClip(to: .loaf, blendDuration: 0.22)
         case .sleep:
             activeOneShot = nil
             perchState = .settled
-            idleDuration = 5.0
+            idleDuration = 8.0
             sleepAnchorPointer = pointerPosition
             switchClip(to: .sleep)
         case .loading:
@@ -492,7 +499,7 @@ public final class CatStateMachine: @unchecked Sendable {
         let sleepDrift = hypot(Double(pointerPosition.x - sleepAnchorPointer.x), Double(pointerPosition.y - sleepAnchorPointer.y))
         let suppressedBySleepDeadzone = isRestingAsleep && sleepDrift < 8.5
 
-        let isRestingSitting = (currentClip == .sit) && activeOneShot == nil && !isDragging && rollStage == .inactive
+        let isRestingSitting = (currentClip == .sit || currentClip == .loaf) && activeOneShot == nil && !isDragging && rollStage == .inactive
         let sitDrift = hypot(Double(pointerPosition.x - sitAnchorPointer.x), Double(pointerPosition.y - sitAnchorPointer.y))
         let suppressedBySitDeadzone = isRestingSitting && sitDrift < 3.0
 
@@ -934,8 +941,8 @@ public final class CatStateMachine: @unchecked Sendable {
             rawPose = CatAnimations.evaluate(clip: currentClip, progress: progress, yaw: yaw, ambientTime: clock)
         }
 
-        // Layer 1: Drowsy half-lidded Sit expression right before lying down
-        if currentClip == .sit && isDrowsySitting {
+        // Layer 1: Drowsy half-lidded expression during final ~1.5s of 农民揣 (Loaf) right before sleeping
+        if (currentClip == .sit || currentClip == .loaf) && isDrowsySitting {
             rawPose.eyes.open = min(rawPose.eyes.open, 0.42)
             rawPose.head.pitch += 4.0 * CatPose.deg
         }
@@ -1122,19 +1129,28 @@ public final class CatStateMachine: @unchecked Sendable {
             return
         }
 
-        if config.idleSleepEnabled && perchState == .settled {
+        if perchState == .settled {
             if currentClip == .sleep {
                 isDrowsySitting = false
                 return
             }
-            if idleDuration >= 3.6 {
+            // Wait 5 full seconds in 农民揣 (2.4s -> 7.4s) with no mouse movement before curling into sleep!
+            if config.idleSleepEnabled && idleDuration >= 7.4 {
                 isDrowsySitting = false
                 sleepAnchorPointer = pointerPosition
-                triggerOneShot(.lieDown, interruptible: true, blendDuration: 0.14)
+                triggerOneShot(.lieDown, interruptible: true, blendDuration: 0.16)
+                return
+            }
+            if idleDuration >= 2.4 {
+                isDrowsySitting = config.idleSleepEnabled && idleDuration >= 5.9
+                if currentClip != .loaf {
+                    sitAnchorPointer = pointerPosition
+                    switchClip(to: .loaf, blendDuration: 0.26)
+                }
                 return
             }
             if idleDuration >= 1.0 {
-                isDrowsySitting = idleDuration >= 2.5
+                isDrowsySitting = false
                 if currentClip != .sit {
                     sitAnchorPointer = pointerPosition
                     switchClip(to: .sit, blendDuration: 0.14)

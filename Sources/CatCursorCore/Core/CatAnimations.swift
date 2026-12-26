@@ -34,6 +34,8 @@ public enum CatAnimations {
             return evalRun(t)
         case .sit:
             return evalSit(t)
+        case .loaf:
+            return evalLoaf(t)
         case .loading:
             return evalLoading(t)
         case .lieDown:
@@ -340,6 +342,31 @@ public enum CatAnimations {
         return p
     }()
 
+    private static let loafBase: CatPose = {
+        var p = CatPose.rest()
+        // Iconic cozy Cat Loaf (农民揣 / 揣手手): low warm torso melted into a soft cat-bread bun,
+        // BOTH front paws tucked neatly inward underneath the fluffy chest, upright alert-cozy head,
+        // and tail curled snugly around the side!
+        p.pelvis = .init(x: 0.4, y: 12.2, z: -13.5, roll: 0)
+        p.chest = .init(x: -0.2, y: 15.8, z: 7.5, roll: 0)
+        p.head = .init(x: 0.5, y: 36.2, z: 16.5, yaw: 24.0 * deg, pitch: 2.0 * deg, roll: 6.5 * deg)
+        p.earL = .init(pitch: 2.0 * deg, splay: 3.0 * deg)
+        p.earR = .init(pitch: 2.0 * deg, splay: 3.0 * deg)
+        // Both front paws folded snugly inward right underneath the chest!
+        p.legFL = .init(x: 5.5, y: 0, z: 12.0, curl: 1.0)
+        p.legFR = .init(x: -5.5, y: 0, z: 12.0, curl: 1.0)
+        // Hind legs tucked tight beside the haunches
+        p.legBL = .init(x: 13.5, y: 0, z: -4.0, curl: 0.85)
+        p.legBR = .init(x: -13.5, y: 0, z: -4.0, curl: 0.85)
+        // Tail wrapped cleanly around the side on the floor
+        p.tail.lift = -6.0 * deg
+        p.tail.side = 104.0 * deg
+        p.tail.curlUp = 0
+        p.tail.curlSide = 96.0 * deg
+        p.shadow.scale = 1.06
+        return p
+    }()
+
     private static let sleepBase: CatPose = {
         var p = CatPose.rest()
         p.pelvis = .init(x: 6, y: 12, z: -15, roll: 0)
@@ -517,6 +544,29 @@ public enum CatAnimations {
         return blend(idleZero, p, weight: w)
     }
 
+    // MARK: - 4.5 Cozy Cat Loaf (农民揣 / 揣手手)
+
+    private static func evalLoaf(_ q: Double) -> CatPose {
+        var v = loafBase
+        let c = 0.5 - 0.5 * cosTau(2.0 * q)
+        let cLag = 0.5 - 0.5 * cosTau(2.0 * q - 0.08)
+        v.root.squash = 1.0 + 0.026 * c
+        v.chest.y += 1.0 * c
+        v.pelvis.y += 0.6 * c
+        v.head.y += 1.1 * cLag
+        v.head.x += 0.45 * sinTau(q)
+        v.head.roll += 3.2 * deg * sinTau(q)
+        v.head.yaw += 5.5 * deg * bump(q, 0.62, 0.22)
+        // Gentle contented slow blink & lazy tail-tip curl
+        v.eyes.open = 1.0 - bump(q, 0.36, 0.042)
+        v.tail.curlSide += 10.0 * deg * sinTau(q - 0.12)
+        v.tail.side += 3.0 * deg * sinTau(q)
+        let twitch = bump(q, 0.74, 0.025)
+        v.earR.splay += 18.0 * deg * twitch
+        v.earR.pitch += 10.0 * deg * twitch
+        return v
+    }
+
     // MARK: - 5. Loading (`yq`)
 
     private static func evalLoading(_ q: Double) -> CatPose {
@@ -556,39 +606,35 @@ public enum CatAnimations {
         return v
     }
 
-    // MARK: - 7. Lie down (direct drowsy Sit -> Loaf -> Sleep without standing up first)
+    // MARK: - 7. Lie down (direct drowsy 农民揣 Loaf -> Sleep without standing up first!)
 
     private static let lieDownSeq: HermiteSequence = {
-        let sitStart = over(sitBase) { p in
-            p.head.y = 61.5
-            p.head.pitch = 3.5 * deg
+        let loafStart = over(loafBase) { p in
+            p.head.y = 35.0
+            p.head.pitch = 5.5 * deg
             p.eyes.open = 0.42
         }
-        let crouchLoaf = over(sitBase) { p in
-            p.pelvis = .init(x: 1.8, y: 11.5, z: -11.5, roll: 0)
-            p.chest = .init(x: -0.6, y: 13.5, z: 6.0, roll: 0)
-            p.head = .init(x: 1.6, y: 31.0, z: 17.0, yaw: 31.0 * deg, pitch: 7.0 * deg, roll: 10.5 * deg)
-            p.earL = .init(pitch: 4.0 * deg, splay: 3.0 * deg)
-            p.earR = .init(pitch: 4.0 * deg, splay: 2.0 * deg)
-            p.legFL = .init(x: 9.5, y: 0, z: 21.0, curl: 0.25)
-            p.legFR = .init(x: -6.5, y: 0, z: 21.5, curl: 0.25)
-            p.legBL = .init(x: 15.5, y: 0, z: 4.0, curl: 0.25)
-            p.legBR = .init(x: -12.5, y: 0, z: -2.0, curl: 0.25)
-            p.tail.lift = -4.0 * deg
-            p.tail.side = 112.0 * deg
+        let tuckHead = over(loafBase) { p in
+            p.pelvis = .init(x: 3.2, y: 12.0, z: -14.2, roll: 0)
+            p.chest = .init(x: -1.1, y: 13.4, z: 6.2, roll: 0)
+            p.head = .init(x: 2.5, y: 24.0, z: 19.5, yaw: 38.0 * deg, pitch: 8.5 * deg, roll: 11.0 * deg)
+            p.earL = .init(pitch: 5.5 * deg, splay: 4.5 * deg)
+            p.earR = .init(pitch: 5.5 * deg, splay: 3.5 * deg)
+            p.legFL = .init(x: 9.2, y: 0, z: 10.8, curl: 1.0)
+            p.legFR = .init(x: -4.8, y: 0, z: 14.2, curl: 1.0)
+            p.legBL = .init(x: 15.2, y: 0, z: -1.5, curl: 0.75)
+            p.legBR = .init(x: -11.5, y: 0, z: -7.0, curl: 0.75)
+            p.tail.lift = -8.0 * deg
+            p.tail.side = 94.0 * deg
             p.tail.curlUp = 0
-            p.tail.curlSide = -30.0 * deg
-            p.eyes.open = 0.26
+            p.tail.curlSide = 118.0 * deg
+            p.eyes.open = 0.16
         }
         let curlIn = over(sleepBase) { p in
-            p.pelvis.y = 12.8
-            p.chest.y = 12.8
-            p.head = .init(x: 4.0, y: 20.0, z: 21.5, yaw: 43.0 * deg, pitch: 8.5 * deg, roll: 12.5 * deg)
-            p.legFL = .init(x: 12.0, y: 0, z: 14.0, curl: 0.72)
-            p.legFR = .init(x: -4.5, y: 0, z: 18.0, curl: 0.72)
-            p.tail.side = 94.0 * deg
-            p.tail.curlSide = 95.0 * deg
-            p.eyes.open = 0.05
+            p.pelvis.y = 12.5
+            p.chest.y = 12.5
+            p.head = .init(x: 4.0, y: 16.5, z: 21.8, yaw: 48.0 * deg, pitch: 9.5 * deg, roll: 13.0 * deg)
+            p.eyes.open = 0.03
         }
         let settle = over(sleepZero) { p in
             p.root.squash = 0.96
@@ -597,10 +643,10 @@ public enum CatAnimations {
         }
         return HermiteSequence(
             [
-                Keyframe(0.00, sitStart),
-                Keyframe(0.36, crouchLoaf),
-                Keyframe(0.70, curlIn),
-                Keyframe(0.87, settle),
+                Keyframe(0.00, loafStart),
+                Keyframe(0.38, tuckHead),
+                Keyframe(0.72, curlIn),
+                Keyframe(0.88, settle),
                 Keyframe(1.00, sleepZero)
             ],
             lag: [.tail: 0.05, .earL: 0.03, .earR: 0.03, .head: 0.02]
@@ -609,8 +655,6 @@ public enum CatAnimations {
 
     private static func evalLieDown(_ q: Double) -> CatPose {
         var v = lieDownSeq.evaluate(q)
-        v.legFL.y += 2.2 * bump(q, 0.16, 0.08)
-        v.legFR.y += 2.2 * bump(q, 0.24, 0.08)
         v.fx.zzz = ss(0.90, 1.0, q)
         v.fx.phase = 0
         return v

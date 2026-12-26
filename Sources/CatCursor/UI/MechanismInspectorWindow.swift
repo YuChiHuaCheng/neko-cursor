@@ -251,7 +251,7 @@ private struct MechanismInspectorRootView: View {
             )
 
             VStack(spacing: 9) {
-                clipRow([.idle, .walk, .run, .sit, .loading, .lieDown, .sleep])
+                clipRow([.idle, .walk, .run, .sit, .loaf, .loading, .lieDown, .sleep])
                 clipRow([.wakeUp, .leftPaw, .rightPaw, .bothPaws, .drag])
                 clipRow([.spinAndFall, .purrAndTurn, .stretch, .meow, .roll])
             }

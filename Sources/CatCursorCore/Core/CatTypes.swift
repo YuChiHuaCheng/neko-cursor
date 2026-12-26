@@ -7,6 +7,7 @@ public enum CatClip: String, CaseIterable, Codable, Sendable, Identifiable {
     case walk
     case run
     case sit
+    case loaf
     case loading
     case lieDown
     case sleep
@@ -29,6 +30,7 @@ public enum CatClip: String, CaseIterable, Codable, Sendable, Identifiable {
         case .walk: return "散步"
         case .run: return "奔跑"
         case .sit: return "坐下"
+        case .loaf: return "农民揣"
         case .loading: return "加载中"
         case .lieDown: return "趴下"
         case .sleep: return "睡觉"
@@ -52,6 +54,7 @@ public enum CatClip: String, CaseIterable, Codable, Sendable, Identifiable {
         case .walk: return 16
         case .run: return 12
         case .sit: return 32
+        case .loaf: return 32
         case .loading: return 32
         case .lieDown: return 32
         case .sleep: return 32
@@ -75,6 +78,7 @@ public enum CatClip: String, CaseIterable, Codable, Sendable, Identifiable {
         case .walk: return 0.72
         case .run: return 0.44
         case .sit: return 4.0
+        case .loaf: return 4.0
         case .loading: return 3.2
         case .lieDown: return 1.5
         case .sleep: return 3.6
@@ -94,7 +98,7 @@ public enum CatClip: String, CaseIterable, Codable, Sendable, Identifiable {
     /// Whether this clip loops continuously rather than finishing as a one-shot action.
     public var loops: Bool {
         switch self {
-        case .idle, .walk, .run, .sit, .loading, .sleep, .stretch, .roll, .drag:
+        case .idle, .walk, .run, .sit, .loaf, .loading, .sleep, .stretch, .roll, .drag:
             return true
         case .lieDown, .wakeUp, .leftPaw, .rightPaw, .bothPaws, .spinAndFall, .purrAndTurn, .meow:
             return false

@@ -380,7 +380,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
 
             // Adaptive render cadence: full native VSync (60/120fps) during motion/actions/blinks,
             // smooth 30fps for calm sit/idle breathing, and 20fps for deep sleep — silky smooth + low CPU!
-            let isCalmRest = (snapshot.clip == .sleep || snapshot.clip == .sit || snapshot.clip == .idle)
+            let isCalmRest = (snapshot.clip == .sleep || snapshot.clip == .loaf || snapshot.clip == .sit || snapshot.clip == .idle)
                 && stateMachine.isSettledAtCanonicalPerch
                 && stateMachine.smoothedPointerSpeed < 1.0
                 && !stateMachine.isHoldingTarget

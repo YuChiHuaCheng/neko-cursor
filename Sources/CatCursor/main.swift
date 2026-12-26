@@ -320,14 +320,14 @@ private func exportVisualStyleComparisonSheet(jsonPath: String, to outPath: Stri
     ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
 
     let perchYaw = CatStateMachine.canonicalRestYaw
-    let items: [(clip: CatClip, progress: Double, yaw: Double, useCustom: Bool)] = [
-        (.sit, 0.15, perchYaw, true),
-        (.leftPaw, 0.24, perchYaw, true),
-        (.walk, 0.25, -.pi / 3.0, true),
-        (.sleep, 0.35, perchYaw, true),
-        (.sit, 0.15, perchYaw, false)
+    let items: [(clip: CatClip, progress: Double, yaw: Double, drowsy: Bool)] = [
+        (.sit, 0.15, perchYaw, false),
+        (.loaf, 0.15, perchYaw, false),
+        (.loaf, 0.15, perchYaw, true),
+        (.lieDown, 0.45, perchYaw, false),
+        (.sleep, 0.35, perchYaw, false)
     ]
-    let proportions: [CatProportion] = [.classic, .round]
+    let proportions: [CatProportion] = [.round, .classic]
 
     for (rIdx, prop) in proportions.enumerated() {
         let row = rows - 1 - rIdx
@@ -338,7 +338,11 @@ private func exportVisualStyleComparisonSheet(jsonPath: String, to outPath: Stri
             ctx.addPath(CGPath(roundedRect: card, cornerWidth: 22, cornerHeight: 22, transform: nil))
             ctx.fillPath()
 
-            let pose = CatAnimations.evaluate(clip: item.clip, progress: item.progress, yaw: item.yaw)
+            var pose = CatAnimations.evaluate(clip: item.clip, progress: item.progress, yaw: item.yaw)
+            if item.drowsy {
+                pose.eyes.open = 0.42
+                pose.head.pitch += 4.0 * CatPose.deg
+            }
             CatRenderer.draw(
                 in: ctx,
                 rect: card,
@@ -347,7 +351,7 @@ private func exportVisualStyleComparisonSheet(jsonPath: String, to outPath: Stri
                 pixelsPerUnit: 78.0,
                 options: CatRenderer.RenderOptions(
                     coat: .black,
-                    customCoat: item.useCustom ? profile : nil,
+                    customCoat: profile,
                     proportion: prop,
                     showBones: false,
                     showShadow: true,

@@ -119,9 +119,9 @@ public struct MenuBarPopoverView: View {
     private let quickTriggers: [(label: String, icon: String, clip: CatClip)] = [
         ("喵呜", "waveform", .meow),
         ("呼噜", "heart.fill", .purrAndTurn),
-        ("转晕", "sparkles", .spinAndFall),
         ("伸懒腰", "arrow.up.left.and.arrow.down.right", .stretch),
         ("打滚", "arrow.2.circlepath", .roll),
+        ("农民揣", "pawprint.fill", .loaf),
         ("睡觉", "moon.zzz.fill", .sleep)
     ]
 
