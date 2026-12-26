@@ -26,6 +26,63 @@ public final class SoundEngine {
         }
     }
 
+    private let playback = AudioPlayback()
+
+    public init() {}
+
+    public var enabled = true {
+        didSet {
+            guard enabled != oldValue else { return }
+            playback.queue.async { [playback, enabled] in playback.enabled = enabled }
+        }
+    }
+
+    public var masterVolume: Float = 0.65 {
+        didSet {
+            guard masterVolume != oldValue else { return }
+            playback.queue.async { [playback, masterVolume] in playback.masterVolume = masterVolume }
+        }
+    }
+
+    public var coat: CatCoat = .black {
+        didSet {
+            guard coat != oldValue else { return }
+            playback.queue.async { [playback, coat] in playback.coat = coat }
+        }
+    }
+
+    public var customVoicePitch: Float? {
+        didSet {
+            guard customVoicePitch != oldValue else { return }
+            playback.queue.async { [playback, customVoicePitch] in playback.customVoicePitch = customVoicePitch }
+        }
+    }
+
+    public func play(_ cue: CatSoundCue) {
+        playback.queue.async { [playback] in playback.play(cue) }
+    }
+
+    public func playReminderMeow(stepIndex: Int) {
+        playback.queue.async { [playback] in playback.playReminderMeow(stepIndex: stepIndex) }
+    }
+
+    public func syncState(clip: CatClip, coat: CatCoat, dt: Double, active: Bool) {
+        playback.queue.async { [playback] in
+            playback.syncState(clip: clip, coat: coat, dt: dt, active: active)
+        }
+    }
+
+    // Only command-line verification and termination need to wait for the audio queue.
+    public var loadedAssetCount: Int { playback.queue.sync { playback.loadedAssetCount } }
+    public func stopAll() { playback.queue.sync { playback.stopAll() } }
+}
+
+/// All mutable playback state and AVFoundation calls are confined to this serial queue.
+/// Even a warm player can wait for an audio I/O cycle in stop() or play().
+private final class AudioPlayback: @unchecked Sendable {
+    typealias SoundID = SoundEngine.SoundID
+    let queue = DispatchQueue(label: "com.catcursor.audio-engine", qos: .userInitiated)
+
     private final class OneShotVoice {
         let player = AVAudioPlayerNode()
         let varispeed = AVAudioUnitVarispeed()
@@ -45,7 +102,7 @@ public final class SoundEngine {
         }
     }
 
-    public var enabled: Bool = true {
+    var enabled: Bool = true {
         didSet {
             if !enabled {
                 fadeOutAllLoops(immediate: true)
@@ -58,7 +115,7 @@ public final class SoundEngine {
         }
     }
 
-    public var masterVolume: Float = 0.65 {
+    var masterVolume: Float = 0.65 {
         didSet {
             if isGraphBuilt {
                 engine.mainMixerNode.outputVolume = min(max(masterVolume, 0), 1)
@@ -66,8 +123,8 @@ public final class SoundEngine {
         }
     }
 
-    public var coat: CatCoat = .black
-    public var customVoicePitch: Float? = nil
+    var coat: CatCoat = .black
+    var customVoicePitch: Float? = nil
 
     private let engine = AVAudioEngine()
     // 22.05kHz mono preserves full cat vocal warmth while halving decoded PCM RAM footprint.
@@ -92,12 +149,12 @@ public final class SoundEngine {
     private var sleepEnteredAt: CFTimeInterval = -1e9
     private var purrPreviewStopWork: DispatchWorkItem?
 
-    public init() {
+    init() {
         // Defer AVAudioEngine graph setup and MP3 decoding until the first sound is actually played!
     }
 
     /// Verifies that all 14 bundled MP3 assets exist and decode cleanly (used by `--verify-audio`).
-    public var loadedAssetCount: Int {
+    var loadedAssetCount: Int {
         var count = 0
         for id in SoundID.allCases {
             if buffer(for: id) != nil {
@@ -154,11 +211,8 @@ public final class SoundEngine {
     // MARK: - Public Playback API
 
     /// Plays a discrete one-shot sound cue (clicks, meows, Inspector preview buttons).
-    public func play(_ cue: CatSoundCue) {
+    func play(_ cue: CatSoundCue) {
         guard enabled, masterVolume > 0.01 else { return }
-        ensureStarted()
-        guard isEngineStarted else { return }
-
         switch cue {
         case .meow(let pitch):
             // Matches `mV.meow(loud)`: loud -> cycle meow1..4 (gap 0.7s), soft -> mew1..2 (gap 0.35s)
@@ -187,7 +241,7 @@ public final class SoundEngine {
     }
 
     /// Plays a guaranteed loud reminder meow (3-beat alarm sequence), even if regular sound effects are muted.
-    public func playReminderMeow(stepIndex: Int) {
+    func playReminderMeow(stepIndex: Int) {
         ensureStarted()
         guard isEngineStarted else { return }
 
@@ -218,7 +272,7 @@ public final class SoundEngine {
 
     /// Synchronizes continuous loops (`purr`, `roll`, `sleep`) and state-edge transitions (`rub`, `drop`, `fall`)
     /// on every animation frame, mirroring `mV.change(state, prev)` and `mV.frame(state)` from `cat-cursor-xi.vercel.app`.
-    public func syncState(clip: CatClip, coat newCoat: CatCoat, dt: Double, active: Bool) {
+    func syncState(clip: CatClip, coat newCoat: CatCoat, dt: Double, active: Bool) {
         self.coat = newCoat
 
         guard active, enabled, masterVolume > 0.01 else {
@@ -265,19 +319,19 @@ public final class SoundEngine {
 
         advanceLoopFades(dt: dt)
 
-        // Auto-stop AVAudioEngine after 6s of audio silence to release CoreAudio I/O thread & HAL buffers!
+        // Avoid frequent cold starts while the user switches windows.
         if isEngineStarted {
             let anyLoopPlaying = loopChannels.values.contains(where: \.isPlaying)
             if anyLoopPlaying {
                 lastAudioActivityAt = now
-            } else if now - lastAudioActivityAt > 6.0 {
+            } else if now - lastAudioActivityAt > 45.0 {
                 engine.stop()
                 isEngineStarted = false
             }
         }
     }
 
-    public func stopAll() {
+    func stopAll() {
         purrPreviewStopWork?.cancel()
         purrPreviewStopWork = nil
         lastSyncedClip = nil
@@ -372,7 +426,7 @@ public final class SoundEngine {
             voice?.player.stop()
         }
         purrPreviewStopWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4, execute: work)
+        queue.asyncAfter(deadline: .now() + 2.4, execute: work)
     }
 
     private func playOneShot(

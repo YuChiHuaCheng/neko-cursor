@@ -384,6 +384,44 @@ final class CatCursorCoreTests: XCTestCase {
         XCTAssertTrue(slappedNearDot, "Far-away click should complete dash and fire leftPaw at the dot")
     }
 
+    func testLongClickLungeNeverTeleportsAndStrikesOnce() {
+        for hz in [60.0, 120.0] {
+            let sm = CatStateMachine(initialPosition: CGPoint(x: 1200, y: 500))
+            let target = CGPoint(x: 110, y: 500)
+            sm.handleLeftClick(at: target)
+            sm.handleLeftUp()
+            var previous = sm.position
+            var maxStep = 0.0
+            var taps = 0
+            for _ in 0..<Int(1.25 * hz) {
+                let frame = sm.tick(dt: 1.0 / hz)
+                maxStep = max(maxStep, hypot(frame.position.x - previous.x, frame.position.y - previous.y))
+                previous = frame.position
+                for cue in frame.soundCues {
+                    if case .pawTap = cue {
+                        taps += 1
+                        XCTAssertEqual(frame.clip, .leftPaw)
+                        XCTAssertLessThan(hypot(previous.x - target.x, previous.y - target.y), 45)
+                    }
+                }
+            }
+            XCTAssertLessThan(maxStep, 1650 / hz + 0.01)
+            XCTAssertEqual(taps, 1)
+        }
+    }
+
+    func testReleasedPawFollowsFastPointerWithoutSnapping() {
+        let sm = CatStateMachine(initialPosition: CGPoint(x: 110, y: 500))
+        sm.handleLeftClick()
+        XCTAssertEqual(sm.tick(dt: 1.0 / 60.0).clip, .leftPaw)
+        sm.handleLeftUp()
+        let previous = sm.position
+        sm.updatePointerTarget(CGPoint(x: 1200, y: 500))
+        let next = sm.tick(dt: 1.0 / 60.0).position
+        XCTAssertGreaterThan(next.x, previous.x)
+        XCTAssertLessThan(hypot(next.x - previous.x, next.y - previous.y), 27.51)
+    }
+
     func testOffscreenCoreGraphicsRenderSucceedsForAllCoatsAndBones() {
         let size = 180
         let colorSpace = CGColorSpaceCreateDeviceRGB()

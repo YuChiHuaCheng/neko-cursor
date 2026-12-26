@@ -153,7 +153,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
     private let settings = AppSettings()
     private let stateMachine = CatStateMachine(initialPosition: NSEvent.mouseLocation)
     private let overlayWindow = CatOverlayWindow()
-    private let pointerDotWindow = PointerDotWindow()
     private let systemCursor = SystemCursorController()
     private let inputMonitor = InputMonitor()
     private let volumeMonitor = VolumeMonitor()
@@ -209,7 +208,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
         volumeMonitor.stop()
         soundEngine.stopAll()
         overlayWindow.hide()
-        pointerDotWindow.hide()
     }
 
     // MARK: - Menu Bar Setup
@@ -319,7 +317,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
                 systemCursor.restore()
                 soundEngine.syncState(clip: .idle, coat: settings.coat, dt: 1.0 / 60.0, active: false)
                 overlayWindow.hide()
-                pointerDotWindow.hide()
             }
         }
     }
@@ -328,7 +325,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
         inputMonitor.onLeftClick = { [weak self] point in
             guard let self, self.settings.isEnabled else { return }
             self.stateMachine.handleLeftClick(at: point)
-            self.pointerDotWindow.triggerClickBounce(intensity: 0.75)
+            self.overlayWindow.triggerClickBounce(intensity: 0.75)
         }
         inputMonitor.onLeftDrag = { [weak self] point in
             guard let self, self.settings.isEnabled else { return }
@@ -341,7 +338,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
         inputMonitor.onRightClick = { [weak self] point in
             guard let self, self.settings.isEnabled else { return }
             self.stateMachine.handleRightClick(at: point)
-            self.pointerDotWindow.triggerClickBounce(intensity: 0.9)
+            self.overlayWindow.triggerClickBounce(intensity: 0.9)
         }
         inputMonitor.onRightDrag = { [weak self] point in
             guard let self, self.settings.isEnabled else { return }
@@ -354,7 +351,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
         inputMonitor.onMiddleClick = { [weak self] in
             guard let self, self.settings.isEnabled else { return }
             self.stateMachine.handleMiddleClick()
-            self.pointerDotWindow.triggerClickBounce(intensity: 1.0)
+            self.overlayWindow.triggerClickBounce(intensity: 1.0)
         }
         inputMonitor.onScroll = { [weak self] dx, dy, isPrecise, isMomentum in
             guard let self, self.settings.isEnabled else { return }
@@ -492,18 +489,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
             let minDrawInterval: CFTimeInterval = isCalmRest
                 ? (snapshot.clip == .sleep ? (1.0 / 20.0) : (1.0 / 30.0))
                 : 0.0
-            if now - lastCatDrawTimestamp >= minDrawInterval {
+            let shouldDrawCat = (now - lastCatDrawTimestamp >= minDrawInterval)
+            if shouldDrawCat {
                 lastCatDrawTimestamp = now
-                overlayWindow.update(
-                    snapshot: snapshot,
-                    settings: settings
-                )
             }
 
-            pointerDotWindow.update(
+            overlayWindow.present(
+                snapshot: snapshot,
+                settings: settings,
+                drawCat: shouldDrawCat,
                 pointerScreenPos: pointer,
-                style: settings.pointerDotStyle,
-                enabled: settings.isEnabled,
                 isHeld: stateMachine.isHoldingTarget,
                 dt: dt
             )

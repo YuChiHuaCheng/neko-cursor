@@ -56,10 +56,11 @@ public final class CatStateMachine: @unchecked Sendable {
         let speed: Double
     }
 
+    private static let maxLungeSpeed = 1650.0
+
     private struct PendingClick {
         let clip: CatClip
         let tapIntensity: Float
-        var elapsed: Double
     }
 
     private enum PerchState: Equatable {
@@ -624,7 +625,7 @@ public final class CatStateMachine: @unchecked Sendable {
             if dist > 2.0 {
                 targetYaw = atan2(dx, -dy)
             }
-            let lungeSpeed = max(920.0, min(1650.0, dist * 16.0))
+            let lungeSpeed = max(920.0, min(Self.maxLungeSpeed, dist * 16.0))
             let step = min(dist, lungeSpeed * dt)
             if dist > 0.1 {
                 position = CGPoint(
@@ -633,15 +634,14 @@ public final class CatStateMachine: @unchecked Sendable {
                 )
             }
             targetPosition = clickAnchorCenter
-            let updatedElapsed = pending.elapsed + dt
-            let remaining = hypot(Double(clickAnchorCenter.x - position.x), Double(clickAnchorCenter.y - position.y))
-            if remaining <= 22.0 || updatedElapsed >= 0.26 {
+            // Never snap to the target on a timer. Even the final step must fit
+            // the frame's travel budget when the user clicks across the screen.
+            if dist <= step {
                 pendingClick = nil
                 position = clickAnchorCenter
                 triggerOneShot(pending.clip, interruptible: true, blendDuration: 0.03)
                 pendingCues.append(.pawTap(intensity: pending.tapIntensity))
             } else {
-                pendingClick = PendingClick(clip: pending.clip, tapIntensity: pending.tapIntensity, elapsed: updatedElapsed)
                 isRunningMode = true
                 if currentClip != .run {
                     switchClip(to: .run, blendDuration: 0.05)
@@ -748,8 +748,11 @@ public final class CatStateMachine: @unchecked Sendable {
                 let bodyDist = hypot(bodyDx, bodyDy)
 
                 if activeClickPin {
-                    // Razor-tight pinning on clicks & drags so paw strikes & clutches stay dead-center on dot!
-                    let alpha = 1.0 - exp(-42.0 * dt)
+                    // Keep drags pinned, but do not teleport a released paw if the
+                    // pointer moves across the screen during the strike.
+                    let gain = 1.0 - exp(-42.0 * dt)
+                    let released = !isDragging && heldButton == nil
+                    let alpha = released ? min(gain, Self.maxLungeSpeed * dt / max(bodyDist, 0.2)) : gain
                     if bodyDist < 0.2 {
                         position = targetPosition
                     } else {
@@ -758,7 +761,7 @@ public final class CatStateMachine: @unchecked Sendable {
                             y: position.y + CGFloat(bodyDy * alpha)
                         )
                     }
-                    currentChaseSpeed = 0
+                    currentChaseSpeed = released ? bodyDist * alpha / dt : 0
                 } else if bodyDist < 0.35 {
                     position = targetPosition
                     currentChaseSpeed = 0
@@ -1081,7 +1084,7 @@ public final class CatStateMachine: @unchecked Sendable {
         if dist > 42.0 {
             // Far-away click (`e3_farclick`): dash straight to the dot and strike on arrival!
             activeOneShot = nil
-            pendingClick = PendingClick(clip: clip, tapIntensity: intensity, elapsed: 0)
+            pendingClick = PendingClick(clip: clip, tapIntensity: intensity)
             isRunningMode = true
             switchClip(to: .run, blendDuration: 0.04)
         } else {

@@ -1,25 +1,33 @@
 import AppKit
+import Metal
 import QuartzCore
 import IOSurface
 import CoreVideo
 import simd
 import CatCursorCore
 
-/// Zero-copy ring-buffered 8-bit sRGB `IOSurface` surface backing `CALayer.contents` directly.
-/// Checks `surface.isInUse` across a 4-slot ring so we NEVER clear or overwrite a buffer while
-/// macOS WindowServer is still compositing it (eliminating all flicker/flashing!).
-@MainActor
-private final class ReusableBitmapSurface {
+/// Sendable wrapper for passing an `IOSurface` produced on the background render queue
+/// onto the main thread for atomic `CALayer.contents` presentation.
+private struct SendableSurface: @unchecked Sendable {
+    let surface: IOSurface
+}
+
+/// Zero-copy ring-buffered 8-bit sRGB `IOSurface` surface pool owned exclusively by the
+/// serial background render queue. Checks `surface.isInUse` across a 4–8 slot ring so we
+/// NEVER clear or overwrite a buffer while macOS WindowServer is still compositing it.
+private final class ReusableBitmapSurface: @unchecked Sendable {
+    private static let sRGBColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    private nonisolated(unsafe) static let sRGBPropertyList: CFPropertyList? = sRGBColorSpace.copyPropertyList()
+
     private var surfaces: [IOSurface] = []
     private var nextSlot: Int = 0
     private var pixelW: Int = 0
     private var pixelH: Int = 0
     private var scale: CGFloat = 1.0
-    private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
     private func makeSurface(width: Int, height: Int) -> IOSurface? {
         let bytesPerRow = ((width * 4) + 63) & ~63
-        let props: [IOSurfacePropertyKey: Any] = [
+        let props: [IOSurfacePropertyKey: Int] = [
             .width: width,
             .height: height,
             .bytesPerElement: 4,
@@ -28,7 +36,11 @@ private final class ReusableBitmapSurface {
             .pixelFormat: Int(kCVPixelFormatType_32BGRA)
         ]
         guard let surf = IOSurface(properties: props) else { return nil }
-        IOSurfaceSetValue(surf, "IOSurfaceColorSpace" as CFString, CGColorSpace.sRGB)
+        // Pass a valid CGColorSpace property list (NOT the bare CFString name) so QuartzCore's
+        // `iosurface_load_attachments` never fails decoding and throws `swift_allocError`!
+        if let plist = Self.sRGBPropertyList {
+            IOSurfaceSetValue(surf, "IOSurfaceColorSpace" as CFString, plist)
+        }
         return surf
     }
 
@@ -41,20 +53,19 @@ private final class ReusableBitmapSurface {
                 return candidate
             }
         }
-        // If WindowServer still holds all existing slots (e.g. heavy display transition), allocate a fresh one up to 6
-        if surfaces.count < 6, let extra = makeSurface(width: width, height: height) {
+        // If WindowServer temporarily holds existing slots (e.g. Stage Manager 3D transition), expand ring up to 8
+        if surfaces.count < 8, let extra = makeSurface(width: width, height: height) {
             surfaces.append(extra)
             return extra
         }
         return nil
     }
 
-    func render(
-        into layer: CALayer,
+    func renderSurface(
         size: CGSize,
         backingScale: CGFloat,
         draw: (CGContext, CGRect) -> Void
-    ) {
+    ) -> SendableSurface? {
         let s = max(1.0, backingScale)
         let pw = max(1, Int(ceil(size.width * s)))
         let ph = max(1, Int(ceil(size.height * s)))
@@ -70,11 +81,9 @@ private final class ReusableBitmapSurface {
             pixelH = ph
             scale = s
             nextSlot = 0
-            layer.contentsScale = s
-            layer.contentsFormat = .RGBA8Uint
         }
 
-        guard let surface = acquireIdleSurface(width: pw, height: ph) else { return }
+        guard let surface = acquireIdleSurface(width: pw, height: ph) else { return nil }
 
         surface.lock(options: [], seed: nil)
         let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
@@ -84,7 +93,7 @@ private final class ReusableBitmapSurface {
             height: ph,
             bitsPerComponent: 8,
             bytesPerRow: surface.bytesPerRow,
-            space: colorSpace,
+            space: Self.sRGBColorSpace,
             bitmapInfo: bitmapInfo
         ) {
             ctx.clear(CGRect(x: 0, y: 0, width: pw, height: ph))
@@ -92,272 +101,13 @@ private final class ReusableBitmapSurface {
             draw(ctx, CGRect(origin: .zero, size: size))
         }
         surface.unlock(options: [], seed: nil)
-
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.contents = surface
-        CATransaction.commit()
+        return SendableSurface(surface: surface)
     }
 
     func release() {
         surfaces.removeAll()
         pixelW = 0
         pixelH = 0
-    }
-}
-
-/// Independent zero-lag floating target panel pinned directly to the real macOS pointer hotspot,
-/// supporting classic dot, glowing laser dot, and a 3D physically rolling editorial yarn ball
-/// with live trailing string physics & elastic click bounce!
-@MainActor
-public final class PointerDotWindow {
-    private let panel: NSPanel
-    private let dotView: NSView
-    private let bitmapSurface = ReusableBitmapSurface()
-    private let windowSize: CGFloat = 56
-    private var isVisible = false
-    private var currentStyle: PointerDotStyle = .off
-    private var lastSubOffset: CGPoint = .zero
-
-    // Live 3D rolling & trailing yarn physics state
-    private var lastPointerPos: CGPoint?
-    private var rollMatrix = simd_float3x3(1)
-    private var angularVel = SIMD3<Float>(0, 0, 0)
-    private var bouncePhase: Double = 0
-    private var bounceAmp: Double = 0
-    private var holdSquash: Double = 0
-    private var wasHeld: Bool = false
-    private var tailNodes: [CGPoint] = []
-
-    public init() {
-        let frame = NSRect(x: 0, y: 0, width: windowSize, height: windowSize)
-        panel = NSPanel(
-            contentRect: frame,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.colorSpace = .sRGB
-        panel.hasShadow = false
-        panel.ignoresMouseEvents = true
-        panel.hidesOnDeactivate = false
-        panel.isFloatingPanel = true
-        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.cursorWindow)) - 1)
-        panel.collectionBehavior = [
-            .canJoinAllSpaces,
-            .fullScreenAuxiliary,
-            .stationary,
-            .ignoresCycle
-        ]
-
-        dotView = NSView(frame: NSRect(origin: .zero, size: frame.size))
-        dotView.wantsLayer = true
-        dotView.layer?.backgroundColor = NSColor.clear.cgColor
-        dotView.layer?.contentsFormat = .RGBA8Uint
-        panel.contentView = dotView
-    }
-
-    public func hide() {
-        if isVisible {
-            panel.orderOut(nil)
-            dotView.layer?.contents = nil
-            bitmapSurface.release()
-            isVisible = false
-        }
-    }
-
-    /// Triggers an elastic squash-and-stretch jiggle + spin kick when the cat slaps the yarn ball!
-    public func triggerClickBounce(intensity: Double = 1.0) {
-        bounceAmp = min(0.28, 0.16 + intensity * 0.10)
-        bouncePhase = 0
-        // Playful little spin kick when batted by a paw
-        angularVel += SIMD3<Float>(Float.random(in: -5.5...5.5), Float.random(in: -6.5...6.5), Float.random(in: -2.0...2.0))
-    }
-
-    public func update(pointerScreenPos: CGPoint, style: PointerDotStyle, enabled: Bool, isHeld: Bool = false, dt: Double = 1.0 / 60.0) {
-        guard enabled, style != .off else {
-            hide()
-            return
-        }
-
-        let clampedDt = max(0.001, min(0.05, dt))
-        let origin = CGPoint(
-            x: round(pointerScreenPos.x - windowSize * 0.5),
-            y: round(pointerScreenPos.y - windowSize * 0.5)
-        )
-        if panel.frame.origin != origin {
-            panel.setFrameOrigin(origin)
-        }
-
-        var needsRedraw = (currentStyle != style) || !isVisible
-        currentStyle = style
-        var localTail: [CGPoint] = []
-        var squash: CGFloat = 0
-
-        if style == .yarn {
-            // Release spring-back pop when the cat lifts its paw off the yarn ball!
-            if wasHeld && !isHeld {
-                triggerClickBounce(intensity: 0.45)
-                needsRedraw = true
-            }
-            wasHeld = isHeld
-            let prevHold = holdSquash
-            let targetHold: Double = isHeld ? 0.14 : 0.0
-            holdSquash += (targetHold - holdSquash) * (1.0 - exp(-18.0 * clampedDt))
-            if abs(holdSquash - prevHold) > 0.0005 {
-                needsRedraw = true
-            }
-
-            let movedOrSpinning = stepYarnPhysics(pointer: pointerScreenPos, isHeld: isHeld, dt: clampedDt)
-            if movedOrSpinning || bounceAmp > 0.002 || needsRedraw {
-                squash = CGFloat(bounceAmp * sin(bouncePhase * 28.0) - holdSquash)
-                let center = CGPoint(x: windowSize * 0.5, y: windowSize * 0.5)
-                localTail = tailNodes.map { pt in
-                    CGPoint(
-                        x: center.x + (pt.x - pointerScreenPos.x),
-                        y: center.y + (pt.y - pointerScreenPos.y)
-                    )
-                }
-                needsRedraw = true
-            }
-        } else {
-            wasHeld = isHeld
-        }
-
-        if needsRedraw, let layer = dotView.layer {
-            let scale = panel.backingScaleFactor
-            let size = CGSize(width: windowSize, height: windowSize)
-            let mat = rollMatrix
-            bitmapSurface.render(into: layer, size: size, backingScale: scale) { ctx, rect in
-                PointerDotView.drawPointer(
-                    in: ctx,
-                    center: CGPoint(x: rect.midX, y: rect.midY),
-                    style: style,
-                    rollMatrix: mat,
-                    bounceSquash: squash,
-                    tailPoints: localTail
-                )
-            }
-        }
-
-        if !isVisible {
-            panel.orderFrontRegardless()
-            isVisible = true
-        }
-    }
-
-    private func stepYarnPhysics(pointer: CGPoint, isHeld: Bool, dt: Double) -> Bool {
-        let ballRadius: Float = 8.4
-        var dirty = false
-
-        if let prev = lastPointerPos {
-            let dx = Float(pointer.x - prev.x)
-            let dy = Float(pointer.y - prev.y)
-            let dist = hypot(dx, dy)
-            if dist > 0.05 {
-                dirty = true
-                // Under the cat's paw, the yarn ball slides with light rolling friction (~35% roll)
-                let rollFactor: Float = isHeld ? 0.35 : 1.0
-                let angle = min(1.2, (dist / ballRadius) * rollFactor)
-                let axis = simd_normalize(SIMD3<Float>(-dy, dx, 0.0))
-                let deltaRot = Self.rotationMatrix(axis: axis, angle: angle)
-                rollMatrix = deltaRot * rollMatrix
-                let instOmega = axis * Float(min(22.0, Double(angle) / dt))
-                angularVel = angularVel * 0.55 + instOmega * 0.45
-            } else {
-                // Pin rotation quickly when pressed under a paw; otherwise coast smoothly
-                let speed = simd_length(angularVel)
-                if !isHeld && speed > 0.08 {
-                    dirty = true
-                    let axis = angularVel / speed
-                    rollMatrix = Self.rotationMatrix(axis: axis, angle: speed * Float(dt)) * rollMatrix
-                    angularVel *= Float(exp(-10.5 * dt))
-                } else {
-                    angularVel = .zero
-                }
-            }
-        } else {
-            dirty = true
-        }
-        lastPointerPos = pointer
-
-        // Elastic squash-and-stretch bounce decay
-        if bounceAmp > 0.002 {
-            dirty = true
-            bouncePhase += dt
-            bounceAmp *= exp(-8.5 * dt)
-        } else {
-            bounceAmp = 0
-        }
-
-        // 6-node trailing yarn thread: genuine soft wavy S-curl hugging the bottom edge when still,
-        // and flowing smoothly behind the rolling ball when moving!
-        let segLen: CGFloat = 2.4
-        if tailNodes.isEmpty {
-            dirty = true
-            let restOffsets: [(CGFloat, CGFloat)] = [
-                (4.4, -6.2), (6.6, -7.2), (9.0, -6.4), (10.8, -4.8), (12.6, -5.2), (13.6, -6.8)
-            ]
-            for (ox, oy) in restOffsets {
-                tailNodes.append(CGPoint(x: pointer.x + ox, y: pointer.y + oy))
-            }
-        } else {
-            tailNodes[0] = CGPoint(x: pointer.x + 4.4, y: pointer.y - 6.2)
-            let speed = simd_length(angularVel)
-            let restOffsets: [(CGFloat, CGFloat)] = [
-                (4.4, -6.2), (6.6, -7.2), (9.0, -6.4), (10.8, -4.8), (12.6, -5.2), (13.6, -6.8)
-            ]
-            for i in 1..<tailNodes.count {
-                var cur = tailNodes[i]
-                let prev = tailNodes[i - 1]
-                if speed < 2.5 {
-                    let tx = pointer.x + restOffsets[i].0
-                    let ty = pointer.y + restOffsets[i].1
-                    if hypot(tx - cur.x, ty - cur.y) > 0.12 {
-                        dirty = true
-                        cur.x += (tx - cur.x) * CGFloat(min(1.0, dt * 6.0))
-                        cur.y += (ty - cur.y) * CGFloat(min(1.0, dt * 6.0))
-                        tailNodes[i] = cur
-                    }
-                } else {
-                    dirty = true
-                    let vx = cur.x - prev.x
-                    let vy = cur.y - prev.y
-                    let d = max(0.001, hypot(vx, vy))
-                    tailNodes[i] = CGPoint(
-                        x: prev.x + (vx / d) * segLen,
-                        y: prev.y + (vy / d) * segLen
-                    )
-                }
-            }
-            let maxReach: CGFloat = windowSize * 0.42
-            for i in 1..<tailNodes.count {
-                let rx = tailNodes[i].x - pointer.x
-                let ry = tailNodes[i].y - pointer.y
-                let rd = hypot(rx, ry)
-                if rd > maxReach {
-                    tailNodes[i] = CGPoint(
-                        x: pointer.x + (rx / rd) * maxReach,
-                        y: pointer.y + (ry / rd) * maxReach
-                    )
-                }
-            }
-        }
-        return dirty
-    }
-
-    private static func rotationMatrix(axis: SIMD3<Float>, angle: Float) -> simd_float3x3 {
-        let c = cos(angle)
-        let s = sin(angle)
-        let t = 1 - c
-        let x = axis.x, y = axis.y, z = axis.z
-        return simd_float3x3(rows: [
-            SIMD3<Float>(t*x*x + c,   t*x*y - s*z, t*x*z + s*y),
-            SIMD3<Float>(t*x*y + s*z, t*y*y + c,   t*y*z - s*x),
-            SIMD3<Float>(t*x*z - s*y, t*y*z + s*x, t*z*z + c)
-        ])
     }
 }
 
@@ -369,7 +119,7 @@ public final class PointerDotView: NSView {
     public var localTailPoints: [CGPoint] = []
 
     /// Precomputed 3D great-circle wool wrap rings grouped in 3 woven bundles (tilted planes on the unit sphere).
-    private struct YarnWrap {
+    private struct YarnWrap: Sendable {
         let normal: SIMD3<Float>
         let uAxis: SIMD3<Float>
         let vAxis: SIMD3<Float>
@@ -378,7 +128,7 @@ public final class PointerDotView: NSView {
         let shade: CGFloat     // 0 = warm bright strand, 1 = cozy deep golden-amber strand
     }
 
-    private static let woolWraps: [YarnWrap] = {
+    private nonisolated static let woolWraps: [YarnWrap] = {
         let bundleNormals: [(SIMD3<Float>, CGFloat)] = [
             (simd_normalize(SIMD3<Float>(0.25, 0.92, 0.28)), 0.0),
             (simd_normalize(SIMD3<Float>(0.88, -0.35, 0.32)), 0.45),
@@ -418,7 +168,7 @@ public final class PointerDotView: NSView {
         )
     }
 
-    public static func drawPointer(
+    public nonisolated static func drawPointer(
         in ctx: CGContext,
         center: CGPoint,
         style: PointerDotStyle,
@@ -492,7 +242,7 @@ public final class PointerDotView: NSView {
     /// - Live physics-simulated wavy trailing wool thread (with matching #F6F6F3 die-cut sticker halo)
     /// - Crisp #F6F6F3 sticker outline + warm editorial ink contour
     /// - Real 3D rotated spherical wool-wrap curves that visibly roll in 3D as you move the mouse!
-    public static func drawEditorial3DYarnBall(
+    public nonisolated static func drawEditorial3DYarnBall(
         in ctx: CGContext,
         center: CGPoint,
         radius r: CGFloat,
@@ -516,7 +266,7 @@ public final class PointerDotView: NSView {
         ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.13))
         ctx.fillEllipse(in: CGRect(x: center.x - shW, y: center.y - r - 2.4, width: shW * 2, height: shH * 2))
 
-        // 2. Soft S-curved trailing physics wool thread (matching #F6F6F3 sticker halo + warm wool thread — NO heavy black border!)
+        // 2. Soft S-curved trailing physics wool thread (matching #F6F6F3 sticker halo + warm wool thread)
         if tailPoints.count >= 3 {
             let threadPath = CGMutablePath()
             threadPath.move(to: tailPoints[0])
@@ -588,7 +338,6 @@ public final class PointerDotView: NSView {
                     path.addLine(to: pt)
                 }
 
-                // Soft warm terracotta-ochre wool grooves (no muddy black strokes!)
                 let grooveAlpha = 0.42 + wrap.shade * 0.22
                 ctx.setStrokeColor(CGColor(srgbRed: 0.56, green: 0.34, blue: 0.05, alpha: grooveAlpha))
                 ctx.setLineWidth(wrap.width * 0.88)
@@ -622,7 +371,7 @@ public final class PointerDotView: NSView {
 
         ctx.restoreGState()
 
-        // 6. Whisper-soft warm contour (matches CatRenderer's subtle rim — ZERO heavy black magnifying-glass border!)
+        // 6. Whisper-soft warm contour
         ctx.setStrokeColor(softEdgeCol)
         ctx.setLineWidth(0.75)
         ctx.strokeEllipse(in: ballRect)
@@ -631,20 +380,172 @@ public final class PointerDotView: NSView {
     }
 }
 
-/// Transparent, click-through floating NSPanel that tracks the cat across all Spaces and displays.
+/// Present the cat independently of Core Animation's window transactions, which can
+/// retain a stale contents image throughout a Stage Manager transition.
+@MainActor
+private final class CatPresenter {
+    // Only nextDrawable runs on the acquisition queue. Geometry and use of the
+    // returned drawable stay on the main actor.
+    private struct DrawableSource: @unchecked Sendable {
+        let layer: CAMetalLayer
+        func acquire() -> AcquiredDrawable { AcquiredDrawable(value: layer.nextDrawable()) }
+    }
+    private struct AcquiredDrawable: @unchecked Sendable {
+        let value: CAMetalDrawable?
+    }
+    private let layer = CAMetalLayer()
+    private let commands: MTLCommandQueue
+    private let acquisition = DispatchQueue(label: "com.catcursor.drawable", qos: .userInteractive)
+    private var waiting = false
+    private var latest: SendableSurface?
+    private var disabled = false
+
+    init?(parent: CALayer) {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
+        commands = queue
+        layer.device = device
+        layer.pixelFormat = .bgra8Unorm
+        layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        layer.framebufferOnly = false
+        layer.isOpaque = false
+        layer.presentsWithTransaction = false
+        layer.actions = ["position": NSNull(), "bounds": NSNull(), "contentsScale": NSNull()]
+        parent.addSublayer(layer)
+    }
+
+    func reset() {
+        latest?.surface.decrementUseCount()
+        latest = nil
+    }
+
+    func present(_ frame: SendableSurface, in parent: CALayer) {
+        guard !disabled else {
+            parent.contents = frame.surface
+            return
+        }
+        let size = CGSize(width: frame.surface.width, height: frame.surface.height)
+        if layer.frame != parent.bounds || layer.contentsScale != parent.contentsScale || layer.drawableSize != size {
+            layer.frame = parent.bounds
+            layer.contentsScale = parent.contentsScale
+            layer.drawableSize = size
+        }
+        // The bitmap ring may recycle a surface as soon as its use count reaches zero.
+        frame.surface.incrementUseCount()
+        reset()
+        latest = frame
+        guard !waiting else { return }
+        waiting = true
+        // nextDrawable can block. Keep only the newest frame while waiting, leaving
+        // the main thread and the pointer's render queue free to keep updating.
+        acquisition.async { [weak self, source = DrawableSource(layer: layer)] in
+            let drawable = source.acquire()
+            DispatchQueue.main.async {
+                self?.submit(drawable.value)
+            }
+        }
+    }
+
+    private func submit(_ drawable: CAMetalDrawable?) {
+        waiting = false
+        guard let frame = latest else { return }
+        latest = nil
+        let surface = frame.surface
+        guard let drawable else {
+            surface.decrementUseCount()
+            return
+        }
+        guard drawable.texture.width == surface.width, drawable.texture.height == surface.height else {
+            // A resize or screen change overtook the outstanding drawable request.
+            surface.decrementUseCount()
+            return
+        }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: surface.width, height: surface.height, mipmapped: false
+        )
+        descriptor.storageMode = .shared
+        guard let texture = commands.device.makeTexture(descriptor: descriptor, iosurface: surface, plane: 0),
+              let buffer = commands.makeCommandBuffer(), let blit = buffer.makeBlitCommandEncoder() else {
+            disabled = true
+            layer.superlayer?.contents = surface
+            layer.removeFromSuperlayer()
+            surface.decrementUseCount()
+            return
+        }
+        blit.copy(from: texture, to: drawable.texture)
+        blit.endEncoding()
+        buffer.addCompletedHandler { _ in frame.surface.decrementUseCount() }
+        buffer.present(drawable)
+        buffer.commit()
+    }
+}
+
+/// A click-through overlay shared across application sets. Position follows the latest
+/// input sample even when a previous cat or pointer bitmap is still being drawn.
 @MainActor
 public final class CatOverlayWindow {
     public static let basePixelsPerUnit: Double = 46.0
 
+    private struct CatDrawSpec: Sendable {
+        let pose: CatPose
+        let yaw: Double
+        let ppu: Double
+        let size: CGSize
+        let options: CatRenderer.RenderOptions
+    }
+
+    private struct DotDrawSpec: Sendable {
+        let style: PointerDotStyle
+        let size: CGSize
+        let rollMatrix: simd_float3x3
+        let bounceSquash: CGFloat
+        let tailPoints: [CGPoint]
+    }
+
+    private struct RenderJob: Sendable {
+        let generation: UInt64
+        let backingScale: CGFloat
+        let catDraw: CatDrawSpec?
+        var dotDraw: DotDrawSpec?
+    }
+
     private let panel: NSPanel
-    private let canvasView: NSView
-    private let bitmapSurface = ReusableBitmapSurface()
+    private let rootView: NSView
+    private let rootLayer = CALayer()
+    private let dotLayer = CALayer()
+    private let catLayer = CALayer()
+    private let catPresenter: CatPresenter?
+    private let dotSize: CGFloat = 56
     private var panelSize: CGFloat = 236
+    private var currentScreenFrame: CGRect = .zero
+    private var isVisible = false
+
+    // Keep at most one render in flight and one pending job, both scheduled on main.
+    // Only the render queue touches the surface pools.
+    private var pendingJob: RenderJob?
+    private var rendering = false
+    private var generation: UInt64 = 0
+    private var backingScale: CGFloat = 0
+    private let renderQueue = DispatchQueue(label: "com.catcursor.render", qos: .userInteractive)
+    private let catSurfaceRing = ReusableBitmapSurface()
+    private let dotSurfaceRing = ReusableBitmapSurface()
+
+    // Live 3D rolling & trailing yarn physics state (main-actor, <0.02ms/frame)
+    private var currentDotStyle: PointerDotStyle = .off
+    private var hasRenderedDotForCurrentStyle: Bool = false
+    private var lastPointerPos: CGPoint?
+    private var rollMatrix = simd_float3x3(1)
+    private var angularVel = SIMD3<Float>(0, 0, 0)
+    private var bouncePhase: Double = 0
+    private var bounceAmp: Double = 0
+    private var holdSquash: Double = 0
+    private var wasHeld: Bool = false
+    private var tailNodes: [CGPoint] = []
 
     public init() {
-        let frame = NSRect(x: 0, y: 0, width: 236, height: 236)
+        let initialScreen = NSScreen.main?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        currentScreenFrame = initialScreen
         panel = NSPanel(
-            contentRect: frame,
+            contentRect: initialScreen,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -655,73 +556,423 @@ public final class CatOverlayWindow {
         panel.hasShadow = false
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
+        panel.canHide = false
+        panel.isExcludedFromWindowsMenu = true
+        panel.animationBehavior = .none
         panel.isFloatingPanel = true
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.cursorWindow)))
         panel.collectionBehavior = [
             .canJoinAllSpaces,
             .fullScreenAuxiliary,
+            .canJoinAllApplications,
             .stationary,
             .ignoresCycle
         ]
 
-        canvasView = NSView(frame: NSRect(origin: .zero, size: frame.size))
-        canvasView.wantsLayer = true
-        canvasView.layer?.backgroundColor = NSColor.clear.cgColor
-        canvasView.layer?.contentsFormat = .RGBA8Uint
-        panel.contentView = canvasView
+        // Pure Layer-Hosting View (assign `layer` BEFORE `wantsLayer = true`):
+        // rootLayer has `contents = nil` (0 bytes full-screen VRAM!), while only `dotLayer` (56×56)
+        // and `catLayer` (236×236) hold compact IOSurface rings and move directly on the GPU!
+        rootView = NSView(frame: NSRect(origin: .zero, size: initialScreen.size))
+        rootLayer.frame = NSRect(origin: .zero, size: initialScreen.size)
+        rootLayer.backgroundColor = nil
+        rootLayer.isOpaque = false
+        rootLayer.contents = nil
+
+        dotLayer.bounds = CGRect(x: 0, y: 0, width: dotSize, height: dotSize)
+        dotLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        dotLayer.backgroundColor = nil
+        dotLayer.isOpaque = false
+        dotLayer.contentsFormat = .RGBA8Uint
+        dotLayer.zPosition = 0
+        dotLayer.isHidden = true
+        rootLayer.addSublayer(dotLayer)
+
+        catLayer.bounds = CGRect(x: 0, y: 0, width: panelSize, height: panelSize)
+        catLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        catLayer.backgroundColor = nil
+        catLayer.isOpaque = false
+        catLayer.contentsFormat = .RGBA8Uint
+        catLayer.zPosition = 1
+        rootLayer.addSublayer(catLayer)
+        catPresenter = CatPresenter(parent: catLayer)
+
+        // Let the run loop batch geometry and bitmap changes without implicit animation
+        // or a forced flush of unrelated AppKit transactions.
+        for layer in [catLayer, dotLayer] {
+            layer.actions = [
+                "position": NSNull(), "bounds": NSNull(), "hidden": NSNull(),
+                "contents": NSNull(), "contentsScale": NSNull()
+            ]
+        }
+        rootView.layer = rootLayer
+        rootView.wantsLayer = true
+        panel.contentView = rootView
+    }
+
+    private func ensurePanelCovers(_ point: CGPoint) {
+        if currentScreenFrame.contains(point) { return }
+        if let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? NSScreen.main {
+            let f = screen.frame
+            if f != currentScreenFrame {
+                currentScreenFrame = f
+                panel.setFrame(f, display: false)
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                rootView.frame = NSRect(origin: .zero, size: f.size)
+                rootLayer.frame = NSRect(origin: .zero, size: f.size)
+                CATransaction.commit()
+            }
+        }
     }
 
     public func show() {
+        isVisible = true
         panel.orderFrontRegardless()
     }
 
     public func hide() {
+        isVisible = false
+        hasRenderedDotForCurrentStyle = false
+        generation &+= 1
+        pendingJob = nil
         panel.orderOut(nil)
-        canvasView.layer?.contents = nil
-        bitmapSurface.release()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        catPresenter?.reset()
+        catLayer.contents = nil
+        dotLayer.contents = nil
+        dotLayer.isHidden = true
+        CATransaction.commit()
+        let catRing = catSurfaceRing
+        let dotRing = dotSurfaceRing
+        renderQueue.async {
+            catRing.release()
+            dotRing.release()
+        }
     }
 
-    public func update(
+    /// Triggers an elastic squash-and-stretch jiggle + spin kick when the cat slaps the yarn ball!
+    public func triggerClickBounce(intensity: Double = 1.0) {
+        bounceAmp = min(0.28, 0.16 + intensity * 0.10)
+        bouncePhase = 0
+        angularVel += SIMD3<Float>(
+            Float.random(in: -5.5...5.5),
+            Float.random(in: -6.5...6.5),
+            Float.random(in: -2.0...2.0)
+        )
+    }
+
+    /// Lightweight main-thread frame submission: steps yarn physics, computes layer positions,
+    /// and enqueues coalesced off-main-thread rendering for any dirty cat/dot surfaces.
+    public func present(
         snapshot: CatFrameSnapshot,
-        settings: AppSettings
+        settings: AppSettings,
+        drawCat: Bool,
+        pointerScreenPos: CGPoint,
+        isHeld: Bool,
+        dt: Double
     ) {
-        let desiredSize = ceil(CGFloat(236.0 * max(0.75, settings.sizeScale)))
-        if abs(desiredSize - panelSize) > 1.0 {
-            panelSize = desiredSize
-            panel.setContentSize(NSSize(width: desiredSize, height: desiredSize))
-            canvasView.frame = NSRect(x: 0, y: 0, width: desiredSize, height: desiredSize)
+        if !isVisible {
+            show()
         }
 
-        let origin = CGPoint(
-            x: round(snapshot.position.x - panelSize * 0.5),
-            y: round(snapshot.position.y - panelSize * 0.5)
+        ensurePanelCovers(pointerScreenPos)
+
+        // Keep panelSize strictly even so `anchorPoint = (0.5, 0.5)` at integer `position` stays pixel-crisp
+        let rawSize = Int(ceil(236.0 * max(0.75, settings.sizeScale)))
+        let desiredCatSize = CGFloat(rawSize + (rawSize & 1))
+        let catLocalPos = CGPoint(
+            x: round(snapshot.position.x - currentScreenFrame.minX),
+            y: round(snapshot.position.y - currentScreenFrame.minY)
         )
-        if panel.frame.origin != origin {
-            panel.setFrameOrigin(origin)
+        let dotLocalPos = CGPoint(
+            x: round(pointerScreenPos.x - currentScreenFrame.minX),
+            y: round(pointerScreenPos.y - currentScreenFrame.minY)
+        )
+
+        let dotStyle = settings.pointerDotStyle
+        let dotVisible = settings.isEnabled && dotStyle != .off
+        let scale = max(1, panel.backingScaleFactor)
+        let scaleChanged = scale != backingScale
+        backingScale = scale
+        let sizeChanged = desiredCatSize != panelSize
+        if sizeChanged {
+            panelSize = desiredCatSize
+            catLayer.bounds = CGRect(x: 0, y: 0, width: panelSize, height: panelSize)
+        }
+        if catLayer.position != catLocalPos { catLayer.position = catLocalPos }
+        if dotLayer.isHidden != !dotVisible {
+            dotLayer.isHidden = !dotVisible
+            if !dotVisible { dotLayer.contents = nil }
+        }
+        if dotVisible && dotLayer.position != dotLocalPos { dotLayer.position = dotLocalPos }
+
+        var dotDrawSpec: DotDrawSpec?
+
+        if dotVisible {
+            let clampedDt = max(0.001, min(0.05, dt))
+            var needsDotRedraw = scaleChanged || (currentDotStyle != dotStyle) || !hasRenderedDotForCurrentStyle
+            currentDotStyle = dotStyle
+            var localTail: [CGPoint] = []
+            var squash: CGFloat = 0
+
+            if dotStyle == .yarn {
+                if wasHeld && !isHeld {
+                    triggerClickBounce(intensity: 0.45)
+                    needsDotRedraw = true
+                }
+                wasHeld = isHeld
+                let prevHold = holdSquash
+                let targetHold: Double = isHeld ? 0.14 : 0.0
+                holdSquash += (targetHold - holdSquash) * (1.0 - exp(-18.0 * clampedDt))
+                if abs(holdSquash - prevHold) > 0.0005 {
+                    needsDotRedraw = true
+                }
+
+                let movedOrSpinning = stepYarnPhysics(pointer: pointerScreenPos, isHeld: isHeld, dt: clampedDt)
+                if movedOrSpinning || bounceAmp > 0.002 || needsDotRedraw {
+                    squash = CGFloat(bounceAmp * sin(bouncePhase * 28.0) - holdSquash)
+                    let center = CGPoint(x: dotSize * 0.5, y: dotSize * 0.5)
+                    localTail = tailNodes.map { pt in
+                        CGPoint(
+                            x: center.x + (pt.x - pointerScreenPos.x),
+                            y: center.y + (pt.y - pointerScreenPos.y)
+                        )
+                    }
+                    needsDotRedraw = true
+                }
+            } else {
+                wasHeld = isHeld
+            }
+
+            if needsDotRedraw {
+                hasRenderedDotForCurrentStyle = true
+                dotDrawSpec = DotDrawSpec(
+                    style: dotStyle,
+                    size: CGSize(width: dotSize, height: dotSize),
+                    rollMatrix: rollMatrix,
+                    bounceSquash: squash,
+                    tailPoints: localTail
+                )
+            }
+        } else {
+            currentDotStyle = .off
+            hasRenderedDotForCurrentStyle = false
+            wasHeld = isHeld
         }
 
-        guard let layer = canvasView.layer else { return }
-        let size = CGSize(width: panelSize, height: panelSize)
-        let scale = panel.backingScaleFactor
-        let ppu = CatOverlayWindow.basePixelsPerUnit * settings.sizeScale
-        let opts = CatRenderer.RenderOptions(
-            coat: settings.coat,
-            customCoat: settings.activeCustomCoat,
-            proportion: settings.proportion,
-            furLength: settings.furLength,
-            showBones: settings.showBones,
-            showShadow: true,
-            showPlatform: false
-        )
-        bitmapSurface.render(into: layer, size: size, backingScale: scale) { ctx, rect in
-            CatRenderer.draw(
-                in: ctx,
-                rect: rect,
+        var catDrawSpec: CatDrawSpec?
+        if drawCat || scaleChanged || sizeChanged {
+            let ppu = CatOverlayWindow.basePixelsPerUnit * settings.sizeScale
+            let opts = CatRenderer.RenderOptions(
+                coat: settings.coat,
+                customCoat: settings.activeCustomCoat,
+                proportion: settings.proportion,
+                furLength: settings.furLength,
+                showBones: settings.showBones,
+                showShadow: true,
+                showPlatform: false
+            )
+            catDrawSpec = CatDrawSpec(
                 pose: snapshot.pose,
                 yaw: snapshot.yaw,
-                pixelsPerUnit: ppu,
+                ppu: ppu,
+                size: CGSize(width: desiredCatSize, height: desiredCatSize),
                 options: opts
             )
         }
+
+        if !dotVisible {
+            pendingJob?.dotDraw = nil
+            if pendingJob?.catDraw == nil { pendingJob = nil }
+        }
+        guard catDrawSpec != nil || dotDrawSpec != nil else { return }
+        pendingJob = RenderJob(
+            generation: generation,
+            backingScale: scale,
+            catDraw: catDrawSpec ?? pendingJob?.catDraw,
+            dotDraw: dotDrawSpec ?? pendingJob?.dotDraw
+        )
+        startPendingRender()
+    }
+
+    private func startPendingRender() {
+        guard !rendering, let job = pendingJob else { return }
+        pendingJob = nil
+        rendering = true
+        renderQueue.async { [weak self] in
+            self?.render(job)
+        }
+    }
+
+    private nonisolated func render(_ job: RenderJob) {
+        var renderedCat: SendableSurface?
+        var renderedDot: SendableSurface?
+
+        autoreleasepool {
+            if let c = job.catDraw {
+                renderedCat = catSurfaceRing.renderSurface(size: c.size, backingScale: job.backingScale) { ctx, rect in
+                    CatRenderer.draw(
+                        in: ctx,
+                        rect: rect,
+                        pose: c.pose,
+                        yaw: c.yaw,
+                        pixelsPerUnit: c.ppu,
+                        options: c.options
+                    )
+                }
+            }
+            if let d = job.dotDraw {
+                renderedDot = dotSurfaceRing.renderSurface(size: d.size, backingScale: job.backingScale) { ctx, rect in
+                    PointerDotView.drawPointer(
+                        in: ctx,
+                        center: CGPoint(x: rect.midX, y: rect.midY),
+                        style: d.style,
+                        rollMatrix: d.rollMatrix,
+                        bounceSquash: d.bounceSquash,
+                        tailPoints: d.tailPoints
+                    )
+                }
+            }
+        }
+
+        DispatchQueue.main.async(qos: .userInteractive) { [weak self, renderedCat, renderedDot] in
+            self?.finishRender(job, cat: renderedCat, dot: renderedDot)
+        }
+    }
+
+    private func finishRender(_ job: RenderJob, cat: SendableSurface?, dot: SendableSurface?) {
+        defer {
+            rendering = false
+            startPendingRender()
+        }
+        guard isVisible, job.generation == generation, job.backingScale == backingScale else { return }
+        // A late render may replace pixels, never the current hotspot, size or visibility.
+        if let cat, job.catDraw?.size.width == panelSize {
+            catLayer.contentsScale = backingScale
+            if let catPresenter {
+                catPresenter.present(cat, in: catLayer)
+            } else {
+                catLayer.contents = cat.surface
+            }
+        }
+        if job.dotDraw?.style == currentDotStyle {
+            if let dot {
+                dotLayer.contentsScale = backingScale
+                dotLayer.contents = dot.surface
+            } else {
+                // Retry static dots if WindowServer held every surface during the switch.
+                hasRenderedDotForCurrentStyle = false
+            }
+        }
+    }
+
+    // MARK: - 3D Rolling Yarn Ball Physics
+
+    private func stepYarnPhysics(pointer: CGPoint, isHeld: Bool, dt: Double) -> Bool {
+        let ballRadius: Float = 8.4
+        var dirty = false
+
+        if let prev = lastPointerPos {
+            let dx = Float(pointer.x - prev.x)
+            let dy = Float(pointer.y - prev.y)
+            let dist = hypot(dx, dy)
+            if dist > 0.05 {
+                dirty = true
+                let rollFactor: Float = isHeld ? 0.35 : 1.0
+                let angle = min(1.2, (dist / ballRadius) * rollFactor)
+                let axis = simd_normalize(SIMD3<Float>(-dy, dx, 0.0))
+                let deltaRot = Self.rotationMatrix(axis: axis, angle: angle)
+                rollMatrix = deltaRot * rollMatrix
+                let instOmega = axis * Float(min(22.0, Double(angle) / dt))
+                angularVel = angularVel * 0.55 + instOmega * 0.45
+            } else {
+                let speed = simd_length(angularVel)
+                if !isHeld && speed > 0.08 {
+                    dirty = true
+                    let axis = angularVel / speed
+                    rollMatrix = Self.rotationMatrix(axis: axis, angle: speed * Float(dt)) * rollMatrix
+                    angularVel *= Float(exp(-10.5 * dt))
+                } else {
+                    angularVel = .zero
+                }
+            }
+        } else {
+            dirty = true
+        }
+        lastPointerPos = pointer
+
+        if bounceAmp > 0.002 {
+            dirty = true
+            bouncePhase += dt
+            bounceAmp *= exp(-8.5 * dt)
+        } else {
+            bounceAmp = 0
+        }
+
+        let segLen: CGFloat = 2.4
+        if tailNodes.isEmpty {
+            dirty = true
+            let restOffsets: [(CGFloat, CGFloat)] = [
+                (4.4, -6.2), (6.6, -7.2), (9.0, -6.4), (10.8, -4.8), (12.6, -5.2), (13.6, -6.8)
+            ]
+            for (ox, oy) in restOffsets {
+                tailNodes.append(CGPoint(x: pointer.x + ox, y: pointer.y + oy))
+            }
+        } else {
+            tailNodes[0] = CGPoint(x: pointer.x + 4.4, y: pointer.y - 6.2)
+            let speed = simd_length(angularVel)
+            let restOffsets: [(CGFloat, CGFloat)] = [
+                (4.4, -6.2), (6.6, -7.2), (9.0, -6.4), (10.8, -4.8), (12.6, -5.2), (13.6, -6.8)
+            ]
+            for i in 1..<tailNodes.count {
+                var cur = tailNodes[i]
+                let prev = tailNodes[i - 1]
+                if speed < 2.5 {
+                    let tx = pointer.x + restOffsets[i].0
+                    let ty = pointer.y + restOffsets[i].1
+                    if hypot(tx - cur.x, ty - cur.y) > 0.12 {
+                        dirty = true
+                        cur.x += (tx - cur.x) * CGFloat(min(1.0, dt * 6.0))
+                        cur.y += (ty - cur.y) * CGFloat(min(1.0, dt * 6.0))
+                        tailNodes[i] = cur
+                    }
+                } else {
+                    dirty = true
+                    let vx = cur.x - prev.x
+                    let vy = cur.y - prev.y
+                    let d = max(0.001, hypot(vx, vy))
+                    tailNodes[i] = CGPoint(
+                        x: prev.x + (vx / d) * segLen,
+                        y: prev.y + (vy / d) * segLen
+                    )
+                }
+            }
+            let maxReach: CGFloat = dotSize * 0.42
+            for i in 1..<tailNodes.count {
+                let rx = tailNodes[i].x - pointer.x
+                let ry = tailNodes[i].y - pointer.y
+                let rd = hypot(rx, ry)
+                if rd > maxReach {
+                    tailNodes[i] = CGPoint(
+                        x: pointer.x + (rx / rd) * maxReach,
+                        y: pointer.y + (ry / rd) * maxReach
+                    )
+                }
+            }
+        }
+        return dirty
+    }
+
+    private static func rotationMatrix(axis: SIMD3<Float>, angle: Float) -> simd_float3x3 {
+        let c = cos(angle)
+        let s = sin(angle)
+        let t = 1 - c
+        let x = axis.x, y = axis.y, z = axis.z
+        return simd_float3x3(rows: [
+            SIMD3<Float>(t*x*x + c,   t*x*y - s*z, t*x*z + s*y),
+            SIMD3<Float>(t*x*y + s*z, t*y*y + c,   t*y*z - s*x),
+            SIMD3<Float>(t*x*z - s*y, t*y*z + s*x, t*z*z + c)
+        ])
     }
 }
