@@ -1,7 +1,68 @@
 import AppKit
 import SwiftUI
 import Combine
+import CoreVideo
+import os
 import CatCursorCore
+
+/// Lock-free VSync coalescer driving `AppDelegate.stepFrame()` directly at the display's native refresh rate
+/// (locked 60Hz on standard displays, 120Hz on ProMotion displays — works on macOS 13+ Apple Silicon & Intel).
+private final class DisplayLinkDriver: @unchecked Sendable {
+    private var displayLink: CVDisplayLink?
+    private let pending = OSAllocatedUnfairLock(initialState: false)
+    private let onVSync: @MainActor () -> Void
+
+    init(onVSync: @escaping @MainActor () -> Void) {
+        self.onVSync = onVSync
+    }
+
+    func start() -> Bool {
+        var link: CVDisplayLink?
+        guard CVDisplayLinkCreateWithActiveCGDisplays(&link) == kCVReturnSuccess, let link else {
+            return false
+        }
+        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+        let callback: CVDisplayLinkOutputCallback = { _, _, _, _, _, userInfo in
+            guard let userInfo else { return kCVReturnSuccess }
+            let driver = Unmanaged<DisplayLinkDriver>.fromOpaque(userInfo).takeUnretainedValue()
+            driver.signalFrame()
+            return kCVReturnSuccess
+        }
+        guard CVDisplayLinkSetOutputCallback(link, callback, selfPtr) == kCVReturnSuccess,
+              CVDisplayLinkStart(link) == kCVReturnSuccess else {
+            return false
+        }
+        self.displayLink = link
+        return true
+    }
+
+    private func signalFrame() {
+        let shouldDispatch = pending.withLock { isPending -> Bool in
+            if isPending { return false }
+            isPending = true
+            return true
+        }
+        guard shouldDispatch else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pending.withLock { $0 = false }
+            MainActor.assumeIsolated {
+                self.onVSync()
+            }
+        }
+    }
+
+    func stop() {
+        if let link = displayLink {
+            CVDisplayLinkStop(link)
+            displayLink = nil
+        }
+    }
+
+    deinit {
+        stop()
+    }
+}
 
 /// Coordinates the macOS Menu Bar status item, global overlay window, input/volume monitors,
 /// behavioral state machine, audio synthesizer, and Mechanism Inspector window.
@@ -29,9 +90,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
 
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
-    private var frameTimer: Timer?
+    private var displayLinkDriver: DisplayLinkDriver?
+    private var fallbackTimer: Timer?
     private var lastFrameTimestamp: CFTimeInterval = CACurrentMediaTime()
     private var lastCustomCoatPoll: CFTimeInterval = 0
+    private var lastCursorHideCheck: CFTimeInterval = 0
+    private var lastHideArrowState: Bool = false
     private var lastCustomCoatMTime: Date? = CustomCoatStore.modificationDate()
     private var reminderMeowsRemaining: Int = 0
     private var nextReminderMeowAt: CFTimeInterval = 0
@@ -51,7 +115,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
-        frameTimer?.invalidate()
+        displayLinkDriver?.stop()
+        displayLinkDriver = nil
+        fallbackTimer?.invalidate()
+        fallbackTimer = nil
         systemCursor.stop()
         inputMonitor.stop()
         volumeMonitor.stop()
@@ -210,17 +277,25 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
         volumeMonitor.start()
     }
 
-    // MARK: - 60Hz Main Loop (runs across modal/menu tracking via `.common` mode)
+    // MARK: - VSync-Locked Hardware Animation Loop (60Hz / 120Hz ProMotion)
 
     private func startAnimationLoop() {
         lastFrameTimestamp = CACurrentMediaTime()
-        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.stepFrame()
-            }
+        let driver = DisplayLinkDriver { [weak self] in
+            self?.stepFrame()
         }
-        RunLoop.main.add(timer, forMode: .common)
-        frameTimer = timer
+        if driver.start() {
+            displayLinkDriver = driver
+        } else {
+            // Safe fallback if no active CGDisplay is ready at launch
+            let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.stepFrame()
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            fallbackTimer = timer
+        }
     }
 
     private func stepFrame() {
@@ -260,10 +335,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
                 return
             }
 
-            // Keep native system arrow hidden across app switches when replace-cursor mode is on
-            // (Temporarily reveal standard cursor while interacting inside our own Menu Bar Popover)
+            // Keep native system arrow hidden across app switches without hammering CGS IPC every frame
             let shouldHideArrow = settings.hideSystemCursor && !popover.isShown
-            systemCursor.maintainHiddenState(shouldHide: shouldHideArrow)
+            if shouldHideArrow != lastHideArrowState || (now - lastCursorHideCheck >= 0.25) {
+                lastHideArrowState = shouldHideArrow
+                lastCursorHideCheck = now
+                systemCursor.maintainHiddenState(shouldHide: shouldHideArrow)
+            }
 
             let pointer = NSEvent.mouseLocation
             let ppu = CatOverlayWindow.basePixelsPerUnit * settings.sizeScale
@@ -300,8 +378,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
                 }
             }
 
-            // Adaptive render cadence: full 60fps during motion/actions/blinks, calm 20fps for slow sit/idle,
-            // and 15fps for deep sleep breathing — cuts resting CPU & memory churn dramatically!
+            // Adaptive render cadence: full native VSync (60/120fps) during motion/actions/blinks,
+            // smooth 30fps for calm sit/idle breathing, and 20fps for deep sleep — silky smooth + low CPU!
             let isCalmRest = (snapshot.clip == .sleep || snapshot.clip == .sit || snapshot.clip == .idle)
                 && stateMachine.isSettledAtCanonicalPerch
                 && stateMachine.smoothedPointerSpeed < 1.0
@@ -309,7 +387,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
                 && !stateMachine.isFascinatedTracking
                 && (snapshot.clip == .sleep || snapshot.pose.eyes.open > 0.96 || stateMachine.isDrowsySitting)
             let minDrawInterval: CFTimeInterval = isCalmRest
-                ? (snapshot.clip == .sleep ? (1.0 / 15.0) : (1.0 / 20.0))
+                ? (snapshot.clip == .sleep ? (1.0 / 20.0) : (1.0 / 30.0))
                 : 0.0
             if now - lastCatDrawTimestamp >= minDrawInterval {
                 lastCatDrawTimestamp = now

@@ -10,6 +10,7 @@ public final class AppSettings: ObservableObject {
         static let isEnabled = "catcursor.isEnabled"
         static let coat = "catcursor.coat"
         static let activeCustomCoatID = "catcursor.activeCustomCoatID"
+        static let proportion = "catcursor.proportion"
         static let sizeScale = "catcursor.sizeScale"
         static let followMode = "catcursor.followMode"
         static let pointerDotStyle = "catcursor.pointerDotStyle"
@@ -55,6 +56,11 @@ public final class AppSettings: ObservableObject {
 
     public var activeCoatDisplayName: String {
         activeCustomCoat?.name ?? coat.displayName
+    }
+
+    /// Overall silhouette proportion preset (`经典修长` vs `圆润团子`).
+    @Published public var proportion: CatProportion {
+        didSet { defaults.set(proportion.rawValue, forKey: Keys.proportion) }
     }
 
     /// Cat render scale multiplier (`0.6` to `1.6`, default `1.0`).
@@ -123,6 +129,7 @@ public final class AppSettings: ObservableObject {
         self.isEnabled = defaults.object(forKey: Keys.isEnabled) as? Bool ?? true
         self.coat = (defaults.string(forKey: Keys.coat).flatMap(CatCoat.init)) ?? .black
         self.activeCustomCoatID = defaults.string(forKey: Keys.activeCustomCoatID)
+        self.proportion = (defaults.string(forKey: Keys.proportion).flatMap(CatProportion.init)) ?? .round
         let savedScale = defaults.object(forKey: Keys.sizeScale) as? Double ?? 1.0
         self.sizeScale = min(max(savedScale, 0.6), 1.6)
         self.followMode = (defaults.string(forKey: Keys.followMode).flatMap(CursorFollowMode.init)) ?? .onPointer

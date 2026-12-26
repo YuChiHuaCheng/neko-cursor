@@ -378,10 +378,11 @@ private final class RigWorkspace {
         return idx
     }
 
-    func buildEllipsoids(rig: SolvedCatRig, pose: CatPose, hi: Bool) {
+    func buildEllipsoids(rig: SolvedCatRig, pose: CatPose, proportion: CatProportion, hi: Bool) {
         count = 0
         spans.removeAll(keepingCapacity: true)
 
+        let m = CatRigSpec.ProportionMetrics.metrics(for: proportion)
         let frame = rig.frame
         let up = rig.up
         let rootY = pose.root.y
@@ -427,10 +428,10 @@ private final class RigWorkspace {
         // 1. Torso & Neck (`FA`)
         var startIdx = count
         let slScale = min(max(pow(28.0 / max(rig.spineLen, 8.0), 0.25), 0.93), 1.13)
-        let rPelvis = mix(CatRigSpec.bodyPelvis.0, CatRigSpec.bodyPelvis.1, up) * slScale
-        let rMid = mix(CatRigSpec.bodyMid.0, CatRigSpec.bodyMid.1, up) * slScale
-        let rChest = mix(CatRigSpec.bodyChest.0, CatRigSpec.bodyChest.1, up) * slScale
-        let rNeck = mix(CatRigSpec.bodyNeck.0, CatRigSpec.bodyNeck.1, up)
+        let rPelvis = mix(CatRigSpec.bodyPelvis.0, CatRigSpec.bodyPelvis.1, up) * slScale * m.bodyScale
+        let rMid = mix(CatRigSpec.bodyMid.0, CatRigSpec.bodyMid.1, up) * slScale * m.bodyScale
+        let rChest = mix(CatRigSpec.bodyChest.0, CatRigSpec.bodyChest.1, up) * slScale * m.bodyScale
+        let rNeck = mix(CatRigSpec.bodyNeck.0, CatRigSpec.bodyNeck.1, up) * m.neckScale
         let uSteps = hi ? 10 : 5
         let dSteps = hi ? 8 : 3
 
@@ -458,20 +459,20 @@ private final class RigWorkspace {
                 leg.knee.y * 1.7 - (leg.hip.y + leg.paw.y) * 0.35,
                 leg.knee.z * 1.7 - (leg.hip.z + leg.paw.z) * 0.35
             )
-            let r0 = leg.isFront ? CatRigSpec.bodyFront.0 : mix(CatRigSpec.bodyBack0.0, CatRigSpec.bodyBack0.1, up)
-            let r1 = leg.isFront ? CatRigSpec.bodyFront.1 : mix(CatRigSpec.bodyBack1.0, CatRigSpec.bodyBack1.1, up)
-            let r2 = CatRigSpec.bodyPaw
+            let r0 = (leg.isFront ? CatRigSpec.bodyFront.0 : mix(CatRigSpec.bodyBack0.0, CatRigSpec.bodyBack0.1, up)) * m.legScale
+            let r1 = (leg.isFront ? CatRigSpec.bodyFront.1 : mix(CatRigSpec.bodyBack1.0, CatRigSpec.bodyBack1.1, up)) * m.legScale
+            let r2 = CatRigSpec.bodyPaw * m.pawScale
             for k in 0...legSteps {
                 let u = Double(k) / Double(legSteps)
                 let rad = (1 - u) * (1 - u) * r0 + 2 * u * (1 - u) * r1 + u * u * r2
                 addSphere(partId, Vec3.bezier(rootAnchor, ctrl, leg.paw, t: u), rad, floorY: rootY)
             }
             let dirW = frame.vec(leg.dir)
-            let f0Sq = CatRigSpec.bodyFoot.0 * CatRigSpec.bodyFoot.0
-            let f1Diff = CatRigSpec.bodyFoot.1 * CatRigSpec.bodyFoot.1 - f0Sq
+            let f0Sq = (CatRigSpec.bodyFoot.0 * m.pawScale) * (CatRigSpec.bodyFoot.0 * m.pawScale)
+            let f1Diff = (CatRigSpec.bodyFoot.1 * m.pawScale) * (CatRigSpec.bodyFoot.1 * m.pawScale) - f0Sq
             let sideLocal = Vec3(0, 1, 0).cross(leg.dir).normalized(fallback: Vec3(1, 0, 0))
             let sideW = frame.vec(sideLocal)
-            let f2Diff = CatRigSpec.bodyFoot.2 * CatRigSpec.bodyFoot.2 - f0Sq
+            let f2Diff = (CatRigSpec.bodyFoot.2 * m.pawScale) * (CatRigSpec.bodyFoot.2 * m.pawScale) - f0Sq
             _ = pushEllipsoid(
                 partId: partId,
                 pos: leg.foot,
@@ -490,7 +491,7 @@ private final class RigWorkspace {
         startIdx = count
         let tailN = CatRigSpec.tailN
         for i in 0...tailN {
-            addSphere(Self.partTail, rig.tail[i], SolvedCatRig.tailRadius(Double(i)), floorY: nil)
+            addSphere(Self.partTail, rig.tail[i], SolvedCatRig.tailRadius(Double(i), proportion: proportion), floorY: nil)
             if hi && i < tailN {
                 let pPrev = rig.tail[max(0, i - 1)]
                 let pCur = rig.tail[i]
@@ -501,7 +502,7 @@ private final class RigWorkspace {
                     (9.0 * (pCur.y + pNext.y) - pPrev.y - pNext2.y) / 16.0,
                     (9.0 * (pCur.z + pNext.z) - pPrev.z - pNext2.z) / 16.0
                 )
-                addSphere(Self.partTail, midPt, SolvedCatRig.tailRadius(Double(i) + 0.5), floorY: nil)
+                addSphere(Self.partTail, midPt, SolvedCatRig.tailRadius(Double(i) + 0.5, proportion: proportion), floorY: nil)
             }
         }
         spans.append(Span(part: Self.partTail, a: startIdx, b: count - 1, rim: 1))
@@ -510,7 +511,7 @@ private final class RigWorkspace {
         let hx = rig.headAxisX
         let hy = rig.headAxisY
         let hz = rig.headAxisZ
-        let sk = CatRigSpec.skull
+        let sk = m.skull
         startIdx = count
         addOriented(Self.partSkull, rig.head, hx, hy, hz, sk.0, sk.1, sk.2)
         spans.append(Span(part: Self.partSkull, a: startIdx, b: count - 1, rim: 2))
@@ -525,8 +526,8 @@ private final class RigWorkspace {
             startIdx = count
             for d in 0..<earSteps {
                 let u = Double(d) / Double(earSteps - 1)
-                let wa = CatRigSpec.earH * (0.4 * u + 0.6 * u * u)
-                let sl = CatRigSolver.earSlice(side: side, ear: earParam, depth: wa)
+                let wa = m.earH * (0.4 * u + 0.6 * u * u)
+                let sl = CatRigSolver.earSlice(side: side, ear: earParam, depth: wa, proportion: proportion)
                 let ca = cos(sl.a), sa = sin(sl.a)
                 let cb = cos(sl.b), sb = sin(sl.b)
                 @inline(__always)
@@ -764,7 +765,7 @@ private final class RigWorkspace {
     }
 
     /// Builds and smoothly blends the 9-part SDF fields into `mergedSDF` (`bA` in `rig.js`).
-    func evaluateSDF(scale: Double, dirStep: Int, rig: SolvedCatRig, pose: CatPose) {
+    func evaluateSDF(scale: Double, dirStep: Int, rig: SolvedCatRig, pose: CatPose, proportion: CatProportion) {
         ensureGrid(scale: scale)
         let total = gridW * gridH
         var touched = [Bool](repeating: false, count: 9)
@@ -836,7 +837,7 @@ private final class RigWorkspace {
         }
 
         let legMelt = Float(0.5 + 4.5 * (1.0 - crouch))
-        let earMelt = Float(CatRigSpec.earMelt)
+        let earMelt = Float(CatRigSpec.ProportionMetrics.metrics(for: proportion).earMelt)
 
         @inline(__always) func smin(_ a: Float, _ b: Float, _ k: Float) -> Float {
             let h = k - abs(a - b)
@@ -990,6 +991,7 @@ public enum CatRenderer {
     public struct RenderOptions: Sendable {
         public var coat: CatCoat
         public var customCoat: CustomCatProfile?
+        public var proportion: CatProportion
         public var showBones: Bool
         public var showShadow: Bool
         public var showPlatform: Bool
@@ -999,6 +1001,7 @@ public enum CatRenderer {
         public init(
             coat: CatCoat = .black,
             customCoat: CustomCatProfile? = nil,
+            proportion: CatProportion = .classic,
             showBones: Bool = false,
             showShadow: Bool = true,
             showPlatform: Bool = false,
@@ -1007,6 +1010,7 @@ public enum CatRenderer {
         ) {
             self.coat = coat
             self.customCoat = customCoat
+            self.proportion = proportion
             self.showBones = showBones
             self.showShadow = showShadow
             self.showPlatform = showPlatform
@@ -1106,9 +1110,10 @@ public enum CatRenderer {
         }
 
         // Solve 3D skeleton IK & build initial low-res ellipsoids for ground shadow
-        let rig = CatRigSolver.solve(pose)
+        let proportion = options.proportion
+        let rig = CatRigSolver.solve(pose, proportion: proportion)
         let ws = RigWorkspace.current()
-        ws.buildEllipsoids(rig: rig, pose: pose, hi: false)
+        ws.buildEllipsoids(rig: rig, pose: pose, proportion: proportion, hi: false)
 
         // 1. Multi-layer projected 3D ellipsoid ground shadow (`Aq`)
         if options.showShadow {
@@ -1120,10 +1125,10 @@ public enum CatRenderer {
 
         // 3. Hi-res ellipsoids (if high scale) + support projection + 9-part SDF metaball blend
         if hi {
-            ws.buildEllipsoids(rig: rig, pose: pose, hi: true)
+            ws.buildEllipsoids(rig: rig, pose: pose, proportion: proportion, hi: true)
         }
         ws.projectSupports(dirStep: dirStep)
-        ws.evaluateSDF(scale: effScale, dirStep: dirStep, rig: rig, pose: pose)
+        ws.evaluateSDF(scale: effScale, dirStep: dirStep, rig: rig, pose: pose, proportion: proportion)
 
         // 4. Die-cut white sticker outline (`iso = outline * stickerOutlineScale`, 6 smoothing passes)
         if options.stickerOutlineScale > 0.01 {
@@ -1143,36 +1148,28 @@ public enum CatRenderer {
         ctx.fillPath()
 
         // 6. Optional coat markings clipped inside fur silhouette (stripes, custom patches, white markings)
+        ctx.saveGState()
+        ctx.addPath(furPath)
+        ctx.clip()
         if let custom = options.customCoat {
-            ctx.saveGState()
-            ctx.addPath(furPath)
-            ctx.clip()
             if let stripeColor = palette.stripe {
-                drawStripes(in: ctx, ws: ws, rig: rig, pose: pose, stripeColor: stripeColor, hi: hi)
+                drawStripes(in: ctx, ws: ws, rig: rig, pose: pose, stripeColor: stripeColor, proportion: proportion, hi: hi)
             }
             if let patches = custom.patches {
                 drawCustomPatches(in: ctx, rig: rig, patches: patches)
             }
             if let white = custom.whiteMarkings {
-                drawCustomWhiteMarkings(in: ctx, rig: rig, white: white)
+                drawCustomWhiteMarkings(in: ctx, rig: rig, white: white, proportion: proportion)
             }
-            ctx.restoreGState()
         } else if let stripeColor = palette.stripe {
-            ctx.saveGState()
-            ctx.addPath(furPath)
-            ctx.clip()
-            drawStripes(in: ctx, ws: ws, rig: rig, pose: pose, stripeColor: stripeColor, hi: hi)
+            drawStripes(in: ctx, ws: ws, rig: rig, pose: pose, stripeColor: stripeColor, proportion: proportion, hi: hi)
             if options.coat == .lihuaWhite {
                 drawLiHuaWhiteMarkings(in: ctx, rig: rig)
             }
-            ctx.restoreGState()
         } else if options.coat == .tuxedo {
-            ctx.saveGState()
-            ctx.addPath(furPath)
-            ctx.clip()
             drawTuxedoMarkings(in: ctx, rig: rig)
-            ctx.restoreGState()
         }
+        ctx.restoreGState()
 
         // 7. 3D geodesic skull decals (eyes, Xianchan mouth patch/nose, mouth/tongue/fangs, forehead loading spinner)
         drawFace(
@@ -1182,6 +1179,7 @@ public enum CatRenderer {
             pose: pose,
             palette: palette,
             customPatches: options.customCoat?.patches,
+            proportion: proportion,
             effScale: effScale,
             hi: hi
         )
@@ -1624,8 +1622,10 @@ public enum CatRenderer {
         rig: SolvedCatRig,
         pose: CatPose,
         stripeColor: CGColor,
+        proportion: CatProportion = .classic,
         hi: Bool
     ) {
+        let m = CatRigSpec.ProportionMetrics.metrics(for: proportion)
         let frame = rig.frame
         let steps = hi ? 28 : 16
         ctx.setFillColor(stripeColor)
@@ -1648,9 +1648,9 @@ public enum CatRenderer {
         // Torso stripes
         let up = rig.up
         let slScale = clamp(pow(28.0 / max(rig.spineLen, 8.0), 0.25), 0.93, 1.13)
-        let rPelvis = mix(14.8, 19.0, up) * slScale
-        let rMid = mix(14.4, 19.0, up) * slScale
-        let rChest = mix(14.6, 16.4, up) * slScale
+        let rPelvis = mix(14.8, 19.0, up) * slScale * m.bodyScale
+        let rMid = mix(14.4, 19.0, up) * slScale * m.bodyScale
+        let rChest = mix(14.6, 16.4, up) * slScale * m.bodyScale
         let torsoBands: [(Double, Double, Double)] = [
             (-0.02, 1.5, 1.9), (0.24, 1.95, 2.1), (0.49, 1.5, 2.1), (0.74, 1.95, 2.1), (0.98, 1.45, 1.9)
         ]
@@ -1679,10 +1679,10 @@ public enum CatRenderer {
                 leg.knee.y * 1.7 - (leg.hip.y + leg.paw.y) * 0.35,
                 leg.knee.z * 1.7 - (leg.hip.z + leg.paw.z) * 0.35
             )
-            let r0 = leg.isFront ? 7.4 : mix(8.6, 12.0, up)
-            let r1 = leg.isFront ? 6.4 : mix(7.2, 9.5, up)
+            let r0 = (leg.isFront ? 7.4 : mix(8.6, 12.0, up)) * m.legScale
+            let r1 = (leg.isFront ? 6.4 : mix(7.2, 9.5, up)) * m.legScale
             for u in [0.56, 0.86] {
-                let rad = (1 - u) * (1 - u) * r0 + 2 * u * (1 - u) * r1 + u * u * 5.1
+                let rad = (1 - u) * (1 - u) * r0 + 2 * u * (1 - u) * r1 + u * u * (5.1 * m.pawScale)
                 drawSurfaceBand(
                     in: ctx, ws: ws,
                     sampleAt: ringSampler(
@@ -1706,8 +1706,8 @@ public enum CatRenderer {
             let tan = (rig.tail[idx + 1] - rig.tail[idx]).normalized(fallback: Vec3(0, 1, 0))
             drawSurfaceBand(
                 in: ctx, ws: ws,
-                sampleAt: ringSampler(center: pos, tangent: tan, upHint: viewUp, radius: SolvedCatRig.tailRadius(u), arcSpan: 1.75),
-                halfWidth: 1.25, steps: 10, depthBias: 2.0, taper: false
+                sampleAt: ringSampler(center: pos, tangent: tan, upHint: viewUp, radius: SolvedCatRig.tailRadius(u, proportion: proportion), arcSpan: 1.75),
+                halfWidth: 1.25 * (proportion == .round ? 1.18 : 1.0), steps: 10, depthBias: 2.0, taper: false
             )
         }
         ctx.fillPath()
@@ -1718,7 +1718,7 @@ public enum CatRenderer {
             for u in [10.9, 11.4, 12.0] {
                 let idx = min(tailN - 1, Int(floor(u)))
                 let pt = CatRigSolver.projectRigYDown(rig.tail[idx].lerped(to: rig.tail[idx + 1], t: u - Double(idx)))
-                let r = SolvedCatRig.tailRadius(u) + 0.9
+                let r = SolvedCatRig.tailRadius(u, proportion: proportion) + 0.9
                 ctx.move(to: CGPoint(x: pt.x + r, y: pt.y))
                 ctx.addArc(center: CGPoint(x: pt.x, y: pt.y), radius: CGFloat(r), startAngle: 0, endAngle: CGFloat(tau), clockwise: false)
             }
@@ -1726,7 +1726,7 @@ public enum CatRenderer {
         }
 
         // Head cheek, crown & forehead M stripes
-        let sk = CatRigSpec.skull
+        let sk = m.skull
         let hxN = rig.headAxisX.normalized()
         let hyN = rig.headAxisY.normalized()
         let hzN = rig.headAxisZ.normalized()
@@ -1842,7 +1842,10 @@ public enum CatRenderer {
     }
 
     /// Declarative white-spotting renderer for custom AI-generated cat profiles.
-    private static func drawCustomWhiteMarkings(in ctx: CGContext, rig: SolvedCatRig, white: WhiteMarkingSpec) {
+    private static func drawCustomWhiteMarkings(in ctx: CGContext, rig: SolvedCatRig, white: WhiteMarkingSpec, proportion: CatProportion = .classic) {
+        let m = CatRigSpec.ProportionMetrics.metrics(for: proportion)
+        let bs = m.bodyScale
+        let hs = m.skull.0 / CatRigSpec.skull.0
         let sinE = CatRigSpec.sinElev
         let cosE = CatRigSpec.cosElev
         let forwardDot = rig.headAxisZ.y * sinE + rig.headAxisZ.z * cosE
@@ -1852,8 +1855,8 @@ public enum CatRenderer {
         ctx.setFillColor(col)
 
         if white.belly {
-            let s = max(0.3, min(1.8, white.bellyScale))
-            let bellyCenter = (rig.chest + rig.pelvis) * 0.5 + Vec3(0, -7.8, 0)
+            let s = max(0.3, min(1.8, white.bellyScale)) * bs
+            let bellyCenter = (rig.chest + rig.pelvis) * 0.5 + Vec3(0, -7.8 * bs, 0)
             let p = CatRigSolver.projectRigYDown(bellyCenter)
             let rx = 11.5 * s
             let ry = 6.5 * s
@@ -1863,24 +1866,24 @@ public enum CatRenderer {
         if forwardDot > -0.08 {
             let vis = min(1.0, max(0.25, (forwardDot + 0.15) * 1.25))
             if white.chestBib {
-                let s = max(0.3, min(1.8, white.chestScale))
-                let bibPos = CatRigSolver.projectRigYDown(rig.chest + hz * 8.2 + Vec3(0, -4.0, 0))
+                let s = max(0.3, min(1.8, white.chestScale)) * bs
+                let bibPos = CatRigSolver.projectRigYDown(rig.chest + hz * (8.2 * bs) + Vec3(0, -4.0 * bs, 0))
                 let rx = 10.2 * vis * s
                 let ry = 12.2 * s
                 ctx.fillEllipse(in: CGRect(x: bibPos.x - rx, y: bibPos.y - ry, width: rx * 2, height: ry * 2))
             }
             if white.muzzle {
-                let s = max(0.3, min(1.8, white.muzzleScale))
-                let muzzleWorld = rig.head + hz * 11.5 - hy * 6.8
+                let s = max(0.3, min(1.8, white.muzzleScale)) * hs
+                let muzzleWorld = rig.head + hz * (11.5 * hs) - hy * (6.8 * hs)
                 let mP = CatRigSolver.projectRigYDown(muzzleWorld)
                 let mrx = 9.4 * vis * s
                 let mry = 6.2 * s
                 ctx.fillEllipse(in: CGRect(x: mP.x - mrx, y: mP.y - mry, width: mrx * 2, height: mry * 2))
             }
             if white.noseBlaze {
-                let bottom = CatRigSolver.projectRigYDown(rig.head + hz * 12.0 - hy * 5.2)
-                let top = CatRigSolver.projectRigYDown(rig.head + hz * 11.4 + hy * 6.2)
-                let halfW = 7.2 * vis
+                let bottom = CatRigSolver.projectRigYDown(rig.head + hz * (12.0 * hs) - hy * (5.2 * hs))
+                let top = CatRigSolver.projectRigYDown(rig.head + hz * (11.4 * hs) + hy * (6.2 * hs))
+                let halfW = 7.2 * vis * hs
                 let path = CGMutablePath()
                 path.move(to: CGPoint(x: top.x, y: top.y))
                 path.addLine(to: CGPoint(x: bottom.x - halfW, y: bottom.y))
@@ -1893,12 +1896,13 @@ public enum CatRenderer {
 
         if white.socks {
             let h = max(0.12, min(0.75, white.sockHeight))
+            let ps = m.pawScale
             for leg in [rig.legFL, rig.legFR, rig.legBL, rig.legBR] {
                 let footP = CatRigSolver.projectRigYDown(leg.foot)
-                ctx.fillEllipse(in: CGRect(x: footP.x - 5.2, y: footP.y - 4.4, width: 10.4, height: 8.8))
+                ctx.fillEllipse(in: CGRect(x: footP.x - 5.2 * ps, y: footP.y - 4.4 * ps, width: 10.4 * ps, height: 8.8 * ps))
                 let ankle = leg.foot.lerped(to: leg.knee, t: h)
                 let ankleP = CatRigSolver.projectRigYDown(ankle)
-                ctx.fillEllipse(in: CGRect(x: ankleP.x - 4.6, y: ankleP.y - 4.3, width: 9.2, height: 8.6))
+                ctx.fillEllipse(in: CGRect(x: ankleP.x - 4.6 * ps, y: ankleP.y - 4.3 * ps, width: 9.2 * ps, height: 8.6 * ps))
             }
         }
     }
@@ -1980,9 +1984,10 @@ public enum CatRenderer {
         rig: SolvedCatRig,
         az: Double,
         el: Double,
+        proportion: CatProportion = .classic,
         depthBias: Double = 0.3
     ) -> (Double, Double) -> DecalPoint {
-        let sk = CatRigSpec.skull
+        let sk = CatRigSpec.ProportionMetrics.metrics(for: proportion).skull
         let hx = rig.headAxisX
         let hy = rig.headAxisY
         let hz = rig.headAxisZ
@@ -2070,9 +2075,11 @@ public enum CatRenderer {
         pose: CatPose,
         palette: CatPalette,
         customPatches: PatchMarkingSpec? = nil,
+        proportion: CatProportion = .classic,
         effScale: Double,
         hi: Bool
     ) {
+        let pm = CatRigSpec.ProportionMetrics.metrics(for: proportion)
         let eyes = pose.eyes
         let minW = 0.95 / effScale
         ctx.setLineCap(.round)
@@ -2086,8 +2093,9 @@ public enum CatRenderer {
         for side in [1.0, -1.0] {
             let decal = makeSkullDecal(
                 ws: ws, rig: rig,
-                az: side * CatRigSpec.eyeAz + clamp(eyes.lookX, -1, 1) * 0.09,
-                el: CatRigSpec.eyeEl + clamp(eyes.lookY, -1, 1) * 0.09
+                az: side * pm.eyeAz + clamp(eyes.lookX, -1, 1) * 0.09,
+                el: pm.eyeEl + clamp(eyes.lookY, -1, 1) * 0.09,
+                proportion: proportion
             )
             let vis = smooth(0.08, 0.26, decal(0, 0).f)
             if vis <= 0 { continue }
@@ -2101,7 +2109,7 @@ public enum CatRenderer {
                 ctx.setStrokeColor(palette.lid)
                 let segs = hi ? 44 : 30
                 let phase = eyes.phase * side
-                let maxR = CatRigSpec.eyeR + 0.5
+                let maxR = pm.eyeR + 0.5
                 var pts: [DecalPoint] = []
                 pts.reserveCapacity(segs + 1)
                 for i in 0...segs {
@@ -2115,7 +2123,7 @@ public enum CatRenderer {
                 continue
             }
 
-            let radius = CatRigSpec.eyeR * mix(1.0, 0.75, dizzyVal * 2.0)
+            let radius = pm.eyeR * mix(1.0, 0.75, dizzyVal * 2.0)
             let segs = hi ? 40 : 26
             let p = min(openVal, 1.0)
             var topLift = p > 0.12 ? mix(0.3, 1.0, (p - 0.12) / 0.88) : mix(-0.5, 0.3, p / 0.12)
@@ -2173,7 +2181,7 @@ public enum CatRenderer {
         if let patches = customPatches, (patches.mouthPatchHex != nil || patches.noseHex != nil) {
             let mOpen = clamp(pose.mouth.open, 0.0, 1.15)
             let mouthFade = 1.0 - smooth(0.05, 0.30, mOpen)
-            let decal = makeSkullDecal(ws: ws, rig: rig, az: 0, el: -0.22, depthBias: 0.7)
+            let decal = makeSkullDecal(ws: ws, rig: rig, az: 0, el: -0.22, proportion: proportion, depthBias: 0.7)
             let vis = smooth(0.06, 0.24, decal(0, 0).f)
             if vis > 0.01 {
                 let s = max(0.5, min(1.6, patches.mouthPatchScale ?? 1.0))
@@ -2249,7 +2257,7 @@ public enum CatRenderer {
         // 2. Open mouth with tongue & twin white fangs (`m > 0.03`)
         let m = clamp(pose.mouth.open, 0.0, 1.15)
         if m > 0.03 {
-            let decal = makeSkullDecal(ws: ws, rig: rig, az: 0, el: -0.3, depthBias: 0.6)
+            let decal = makeSkullDecal(ws: ws, rig: rig, az: 0, el: -0.3, proportion: proportion, depthBias: 0.6)
             let vis = smooth(0.06, 0.24, decal(0, 0).f)
             if vis > 0 {
                 let b = mix(2.8, 8.0, min(1.0, m).squareRoot())

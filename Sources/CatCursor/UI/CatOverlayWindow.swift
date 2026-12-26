@@ -1,18 +1,53 @@
 import AppKit
 import QuartzCore
+import IOSurface
+import CoreVideo
 import simd
 import CatCursorCore
 
-/// Lightweight reusable 8-bit sRGB CPU bitmap backing a `CALayer.contents` directly.
-/// Avoids macOS's Metal Whippet GPU vector rasterizer & 16-bit HDR RGhA IOSurfaces on transparent
-/// floating panels, slashing GPU memory by >35 MB while keeping razor-sharp Retina rendering.
+/// Zero-copy ring-buffered 8-bit sRGB `IOSurface` surface backing `CALayer.contents` directly.
+/// Checks `surface.isInUse` across a 4-slot ring so we NEVER clear or overwrite a buffer while
+/// macOS WindowServer is still compositing it (eliminating all flicker/flashing!).
 @MainActor
 private final class ReusableBitmapSurface {
-    private var context: CGContext?
+    private var surfaces: [IOSurface] = []
+    private var nextSlot: Int = 0
     private var pixelW: Int = 0
     private var pixelH: Int = 0
     private var scale: CGFloat = 1.0
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+
+    private func makeSurface(width: Int, height: Int) -> IOSurface? {
+        let bytesPerRow = ((width * 4) + 63) & ~63
+        let props: [IOSurfacePropertyKey: Any] = [
+            .width: width,
+            .height: height,
+            .bytesPerElement: 4,
+            .bytesPerRow: bytesPerRow,
+            .allocSize: bytesPerRow * height,
+            .pixelFormat: Int(kCVPixelFormatType_32BGRA)
+        ]
+        guard let surf = IOSurface(properties: props) else { return nil }
+        IOSurfaceSetValue(surf, "IOSurfaceColorSpace" as CFString, CGColorSpace.sRGB)
+        return surf
+    }
+
+    private func acquireIdleSurface(width: Int, height: Int) -> IOSurface? {
+        for offset in 0..<surfaces.count {
+            let idx = (nextSlot + offset) % surfaces.count
+            let candidate = surfaces[idx]
+            if !candidate.isInUse {
+                nextSlot = (idx + 1) % surfaces.count
+                return candidate
+            }
+        }
+        // If WindowServer still holds all existing slots (e.g. heavy display transition), allocate a fresh one up to 6
+        if surfaces.count < 6, let extra = makeSurface(width: width, height: height) {
+            surfaces.append(extra)
+            return extra
+        }
+        return nil
+    }
 
     func render(
         into layer: CALayer,
@@ -24,41 +59,48 @@ private final class ReusableBitmapSurface {
         let pw = max(1, Int(ceil(size.width * s)))
         let ph = max(1, Int(ceil(size.height * s)))
 
-        if context == nil || pixelW != pw || pixelH != ph || scale != s {
-            let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
-            context = CGContext(
-                data: nil,
-                width: pw,
-                height: ph,
-                bitsPerComponent: 8,
-                bytesPerRow: pw * 4,
-                space: colorSpace,
-                bitmapInfo: bitmapInfo
-            )
+        if surfaces.isEmpty || pixelW != pw || pixelH != ph || scale != s {
+            surfaces.removeAll(keepingCapacity: true)
+            for _ in 0..<4 {
+                if let surf = makeSurface(width: pw, height: ph) {
+                    surfaces.append(surf)
+                }
+            }
             pixelW = pw
             pixelH = ph
             scale = s
+            nextSlot = 0
             layer.contentsScale = s
             layer.contentsFormat = .RGBA8Uint
         }
 
-        guard let ctx = context else { return }
-        ctx.saveGState()
-        ctx.clear(CGRect(x: 0, y: 0, width: pw, height: ph))
-        ctx.scaleBy(x: s, y: s)
-        draw(ctx, CGRect(origin: .zero, size: size))
-        ctx.restoreGState()
+        guard let surface = acquireIdleSurface(width: pw, height: ph) else { return }
 
-        if let img = ctx.makeImage() {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            layer.contents = img
-            CATransaction.commit()
+        surface.lock(options: [], seed: nil)
+        let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        if let ctx = CGContext(
+            data: surface.baseAddress,
+            width: pw,
+            height: ph,
+            bitsPerComponent: 8,
+            bytesPerRow: surface.bytesPerRow,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) {
+            ctx.clear(CGRect(x: 0, y: 0, width: pw, height: ph))
+            ctx.scaleBy(x: s, y: s)
+            draw(ctx, CGRect(origin: .zero, size: size))
         }
+        surface.unlock(options: [], seed: nil)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.contents = surface
+        CATransaction.commit()
     }
 
     func release() {
-        context = nil
+        surfaces.removeAll()
         pixelW = 0
         pixelH = 0
     }
@@ -75,6 +117,7 @@ public final class PointerDotWindow {
     private let windowSize: CGFloat = 56
     private var isVisible = false
     private var currentStyle: PointerDotStyle = .off
+    private var lastSubOffset: CGPoint = .zero
 
     // Live 3D rolling & trailing yarn physics state
     private var lastPointerPos: CGPoint?
@@ -664,6 +707,7 @@ public final class CatOverlayWindow {
         let opts = CatRenderer.RenderOptions(
             coat: settings.coat,
             customCoat: settings.activeCustomCoat,
+            proportion: settings.proportion,
             showBones: settings.showBones,
             showShadow: true,
             showPlatform: false

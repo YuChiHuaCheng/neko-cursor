@@ -26,6 +26,12 @@ private func handleUtilityFlagsIfPresent() -> Bool {
         exportCustomCoatPreviewSheet(jsonPath: jsonPath, to: outPath)
         return true
     }
+    if let idx = args.firstIndex(of: "--render-styles"), idx + 2 < args.count {
+        let jsonPath = args[idx + 1]
+        let outPath = args[idx + 2]
+        exportVisualStyleComparisonSheet(jsonPath: jsonPath, to: outPath)
+        return true
+    }
     if args.contains("--verify-audio") {
         let engine = SoundEngine()
         let loaded = engine.loadedAssetCount
@@ -286,6 +292,69 @@ private func exportCustomCoatPreviewSheet(jsonPath: String, to outPath: String) 
                 showPlatform: false
             )
         )
+    }
+
+    guard let cgImg = ctx.makeImage() else { exit(1) }
+    writePNG(image: cgImg, to: outPath)
+}
+
+/// Renders a crisp 2-row × 5-column proportion comparison sheet (pure minimalist subtraction aesthetic!):
+/// Row 1: 经典修长比例 (Classic)
+/// Row 2: 圆润团子比例 (Round Chubby Kitten)
+private func exportVisualStyleComparisonSheet(jsonPath: String, to outPath: String) {
+    let doc = CustomCoatStore.loadDocument(from: URL(fileURLWithPath: jsonPath))
+    let profile = doc.activeCustomId.flatMap({ id in doc.profiles.first(where: { $0.id == id }) }) ?? doc.profiles.first
+
+    let cols = 5
+    let rows = 2
+    let cell = 260
+    let width = cols * cell
+    let height = rows * cell
+    let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    guard let ctx = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else { exit(1) }
+
+    ctx.setFillColor(CGColor(srgbRed: 0.935, green: 0.930, blue: 0.916, alpha: 1.0))
+    ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+    let perchYaw = CatStateMachine.canonicalRestYaw
+    let items: [(clip: CatClip, progress: Double, yaw: Double, useCustom: Bool)] = [
+        (.sit, 0.15, perchYaw, true),
+        (.leftPaw, 0.24, perchYaw, true),
+        (.walk, 0.25, -.pi / 3.0, true),
+        (.sleep, 0.35, perchYaw, true),
+        (.sit, 0.15, perchYaw, false)
+    ]
+    let proportions: [CatProportion] = [.classic, .round]
+
+    for (rIdx, prop) in proportions.enumerated() {
+        let row = rows - 1 - rIdx
+        for (cIdx, item) in items.enumerated() {
+            let rect = CGRect(x: cIdx * cell, y: row * cell, width: cell, height: cell)
+            let card = rect.insetBy(dx: 11, dy: 11)
+            ctx.setFillColor(CGColor(srgbRed: 0.976, green: 0.973, blue: 0.962, alpha: 1.0))
+            ctx.addPath(CGPath(roundedRect: card, cornerWidth: 22, cornerHeight: 22, transform: nil))
+            ctx.fillPath()
+
+            let pose = CatAnimations.evaluate(clip: item.clip, progress: item.progress, yaw: item.yaw)
+            CatRenderer.draw(
+                in: ctx,
+                rect: card,
+                pose: pose,
+                yaw: item.yaw,
+                pixelsPerUnit: 78.0,
+                options: CatRenderer.RenderOptions(
+                    coat: .black,
+                    customCoat: item.useCustom ? profile : nil,
+                    proportion: prop,
+                    showBones: false,
+                    showShadow: true,
+                    showPlatform: false
+                )
+            )
+        }
     }
 
     guard let cgImg = ctx.makeImage() else { exit(1) }

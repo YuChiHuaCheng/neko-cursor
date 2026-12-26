@@ -973,7 +973,8 @@ public final class CatStateMachine: @unchecked Sendable {
         if blendProgress < 1.0 {
             blendProgress = min(1.0, blendProgress + dt / max(0.02, activeBlendDuration))
         }
-        let finalPose = CatAnimations.blend(previousPose, rawPose, weight: blendProgress)
+        let easedBlend = blendProgress * blendProgress * (3.0 - 2.0 * blendProgress)
+        let finalPose = CatAnimations.blend(previousPose, rawPose, weight: easedBlend)
         lastEvaluatedPose = finalPose
 
         let emitted = pendingCues

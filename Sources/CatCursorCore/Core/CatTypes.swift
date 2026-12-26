@@ -102,6 +102,28 @@ public enum CatClip: String, CaseIterable, Codable, Sendable, Identifiable {
     }
 }
 
+/// Overall feline body & head silhouette proportion preset (pure minimalist subtraction aesthetic).
+public enum CatProportion: String, CaseIterable, Codable, Sendable, Identifiable {
+    case classic
+    case round
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .classic: return "经典修长"
+        case .round: return "圆润团子"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .classic: return "灵巧修长尖耳比例"
+        case .round: return "软糯大头圆耳团子"
+        }
+    }
+}
+
 /// Available feline coat palettes (Black & Orange match cat-cursor-xi.vercel.app verbatim, plus LiHua White).
 public enum CatCoat: String, CaseIterable, Codable, Sendable, Identifiable {
     case black

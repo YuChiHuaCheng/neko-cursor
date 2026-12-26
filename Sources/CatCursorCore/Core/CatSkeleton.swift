@@ -437,6 +437,53 @@ public enum CatRigSpec {
     public static let earTipZ: Double = -2.5
     public static let earH: Double = 25.0
 
+    /// Dimension profile for a given body proportion preset (`classic` vs `round`).
+    public struct ProportionMetrics: Sendable {
+        public let skull: (Double, Double, Double)
+        public let earTipX: Double
+        public let earTipY: Double
+        public let earH: Double
+        public let earTipRadius: Double
+        public let earMelt: Double
+        public let bodyScale: Double
+        public let neckScale: Double
+        public let legScale: Double
+        public let pawScale: Double
+        public let tailR0: Double
+        public let tailR1: Double
+        public let eyeR: Double
+        public let eyeAz: Double
+        public let eyeEl: Double
+        public let verticalCompact: Double
+        public let spineCompact: Double
+        public let headDrop: Double
+
+        public static func metrics(for proportion: CatProportion) -> ProportionMetrics {
+            switch proportion {
+            case .classic:
+                return ProportionMetrics(
+                    skull: (26.0, 20.0, 21.5),
+                    earTipX: 15.5, earTipY: 41.0, earH: 25.0, earTipRadius: 1.0, earMelt: 2.0,
+                    bodyScale: 1.0, neckScale: 1.0, legScale: 1.0, pawScale: 1.0,
+                    tailR0: 4.5, tailR1: 1.7,
+                    eyeR: 5.6, eyeAz: 0.485, eyeEl: 0.12,
+                    verticalCompact: 1.0, spineCompact: 1.0, headDrop: 0.0
+                )
+            case .round:
+                // Chubby Q-kitten proportions: rounder bun head, shorter round-tipped plush ears,
+                // plumper marshmallow body, stubbier cute paws, fluffy round-tipped tail!
+                return ProportionMetrics(
+                    skull: (30.2, 24.4, 24.2),
+                    earTipX: 18.0, earTipY: 37.8, earH: 18.8, earTipRadius: 3.1, earMelt: 4.2,
+                    bodyScale: 1.18, neckScale: 1.24, legScale: 1.15, pawScale: 1.18,
+                    tailR0: 5.8, tailR1: 3.9,
+                    eyeR: 6.1, eyeAz: 0.465, eyeEl: 0.08,
+                    verticalCompact: 0.92, spineCompact: 0.90, headDrop: 4.0
+                )
+            }
+        }
+    }
+
     /// Conversion ratio between external `pixelsPerUnit` (legacy ~34pt cursor / ~118pt mechanism)
     /// and `CatRig`'s internal pixel scale (`1 rig unit = pixelsPerUnit / rigUnitsPerUnit` points).
     /// Calibrated so `ppu = 117.6` (Mechanism 280pt) yields `scale ≈ 1.96` matching `cat-cursor-xi.vercel.app`.
@@ -574,9 +621,10 @@ public struct SolvedCatRig: Sendable {
     }
 
     @inline(__always)
-    public static func tailRadius(_ index: Double) -> Double {
+    public static func tailRadius(_ index: Double, proportion: CatProportion = .classic) -> Double {
+        let m = CatRigSpec.ProportionMetrics.metrics(for: proportion)
         let u = pow(index / Double(CatRigSpec.tailN), 0.9)
-        return CatRigSpec.tailR0 + (CatRigSpec.tailR1 - CatRigSpec.tailR0) * u
+        return m.tailR0 + (m.tailR1 - m.tailR0) * u
     }
 }
 
@@ -598,18 +646,21 @@ public enum CatRigSolver {
         a + (b - a) * t
     }
 
-    /// Ear profile curve (`eq` and `CA` in `rig.js`).
-    public static func earSlice(side: Double, ear: CatPose.Ear, depth y: Double) -> EarSlice {
+    /// Ear profile curve (`eq` and `CA` in `rig.js`), parameterized for `classic` vs `round` proportions.
+    public static func earSlice(side: Double, ear: CatPose.Ear, depth y: Double, proportion: CatProportion = .classic) -> EarSlice {
+        let m = CatRigSpec.ProportionMetrics.metrics(for: proportion)
+        let span = max(16.0, m.earH * 1.36)
         @inline(__always) func curve(_ e: Double, _ r: Double, _ p: Double) -> Double {
-            r * pow(1.0 - pow(1.0 - min(e / 34.0, 1.0), p), 0.86)
+            r * pow(1.0 - pow(1.0 - min(e / span, 1.0), p), 0.86)
         }
-        let fo = 1.0 + curve(y, 10.4, 1.9)
-        let fi = 1.0 + curve(y, 12.5, 1.6)
-        let fth = 1.0 + curve(y, 9.5, 1.5)
-        let k = smooth(-34.0, -10.0, -y)
+        let tipBase = m.earTipRadius
+        let fo = tipBase + curve(y, 10.4, 1.9)
+        let fi = tipBase + curve(y, 12.5, 1.6)
+        let fth = tipBase + curve(y, 9.5, 1.5)
+        let k = smooth(-span, -10.0, -y)
 
-        let ax = CatRigSpec.earTipX + (fo - fi) * 0.5
-        let ay = CatRigSpec.earTipY - y
+        let ax = m.earTipX + (fo - fi) * 0.5
+        let ay = m.earTipY - y
         let az = CatRigSpec.earTipZ + 0.06 * y
         let g = 15.0, e = 13.0, s = -2.0
         let pitchAng = -ear.pitch * k
@@ -690,8 +741,18 @@ public enum CatRigSolver {
         )
     }
 
-    /// Solves the complete articulated 3D skeleton for `pose` (`fA` in `rig.js`).
-    public static func solve(_ pose: CatPose) -> SolvedCatRig {
+    /// Solves the complete articulated 3D skeleton for `pose` (`fA` in `rig.js`), with optional chubby proportion compacting.
+    public static func solve(_ rawPose: CatPose, proportion: CatProportion = .classic) -> SolvedCatRig {
+        var pose = rawPose
+        let m = CatRigSpec.ProportionMetrics.metrics(for: proportion)
+        if proportion == .round {
+            pose.pelvis.y = pose.root.y + (pose.pelvis.y - pose.root.y) * m.verticalCompact
+            pose.chest.y  = pose.root.y + (pose.chest.y  - pose.root.y) * m.verticalCompact
+            pose.head.y   = pose.root.y + max(13.5, (pose.head.y - pose.root.y) * m.verticalCompact - m.headDrop * smooth(18.0, 38.0, pose.head.y - pose.root.y))
+            pose.pelvis.z *= m.spineCompact
+            pose.chest.z  *= m.spineCompact
+            pose.head.z   *= 0.94
+        }
         var frame = CatRootFrame(root: pose.root)
         let fPelvis = Vec3(pose.pelvis.x, pose.pelvis.y, pose.pelvis.z)
         let fChest = Vec3(pose.chest.x, pose.chest.y, pose.chest.z)
