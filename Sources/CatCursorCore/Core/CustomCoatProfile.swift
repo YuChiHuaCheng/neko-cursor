@@ -103,6 +103,10 @@ public struct CustomCatProfile: Codable, Equatable, Sendable, Identifiable {
     public var stripeHex: String?
     public var whiteMarkings: WhiteMarkingSpec?
     public var patches: PatchMarkingSpec?
+    /// Optional hair length override (`"short"` or `"long"`) for long-haired breeds (Ragdoll, Maine Coon, Persian).
+    public var furLength: String?
+    /// Optional silhouette proportion override (`"classic"` or `"round"`).
+    public var proportion: String?
 
     public init(
         id: String,
@@ -118,7 +122,9 @@ public struct CustomCatProfile: Codable, Equatable, Sendable, Identifiable {
         voicePitch: Double = 1.0,
         stripeHex: String? = nil,
         whiteMarkings: WhiteMarkingSpec? = nil,
-        patches: PatchMarkingSpec? = nil
+        patches: PatchMarkingSpec? = nil,
+        furLength: String? = nil,
+        proportion: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -134,6 +140,8 @@ public struct CustomCatProfile: Codable, Equatable, Sendable, Identifiable {
         self.stripeHex = stripeHex
         self.whiteMarkings = whiteMarkings
         self.patches = patches
+        self.furLength = furLength
+        self.proportion = proportion
     }
 }
 

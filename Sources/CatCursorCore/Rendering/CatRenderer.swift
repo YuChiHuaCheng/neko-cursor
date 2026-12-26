@@ -168,7 +168,7 @@ public struct CatPalette: Sendable {
 // MARK: - Thread-Local Reusable SDF & Ellipsoid Scratch Workspace
 
 private final class RigWorkspace {
-    static let maxEllipsoids = 160
+    static let maxEllipsoids = 240
     static let numDirs = 48
     static let partBody = 0
     static let partTail = 5
@@ -378,11 +378,14 @@ private final class RigWorkspace {
         return idx
     }
 
-    func buildEllipsoids(rig: SolvedCatRig, pose: CatPose, proportion: CatProportion, hi: Bool) {
+    func buildEllipsoids(rig: SolvedCatRig, pose: CatPose, proportion: CatProportion, furLength: CatFurLength, hi: Bool) {
         count = 0
         spans.removeAll(keepingCapacity: true)
 
         let m = CatRigSpec.ProportionMetrics.metrics(for: proportion)
+        let isLong = (furLength == .long)
+        let bodyFluff: Double = isLong ? 1.11 : 1.0
+        let legFluff: Double = isLong ? 1.12 : 1.0
         let frame = rig.frame
         let up = rig.up
         let rootY = pose.root.y
@@ -428,10 +431,10 @@ private final class RigWorkspace {
         // 1. Torso & Neck (`FA`)
         var startIdx = count
         let slScale = min(max(pow(28.0 / max(rig.spineLen, 8.0), 0.25), 0.93), 1.13)
-        let rPelvis = mix(CatRigSpec.bodyPelvis.0, CatRigSpec.bodyPelvis.1, up) * slScale * m.bodyScale
-        let rMid = mix(CatRigSpec.bodyMid.0, CatRigSpec.bodyMid.1, up) * slScale * m.bodyScale
-        let rChest = mix(CatRigSpec.bodyChest.0, CatRigSpec.bodyChest.1, up) * slScale * m.bodyScale
-        let rNeck = mix(CatRigSpec.bodyNeck.0, CatRigSpec.bodyNeck.1, up) * m.neckScale
+        let rPelvis = mix(CatRigSpec.bodyPelvis.0, CatRigSpec.bodyPelvis.1, up) * slScale * m.bodyScale * bodyFluff
+        let rMid = mix(CatRigSpec.bodyMid.0, CatRigSpec.bodyMid.1, up) * slScale * m.bodyScale * bodyFluff
+        let rChest = mix(CatRigSpec.bodyChest.0, CatRigSpec.bodyChest.1, up) * slScale * m.bodyScale * bodyFluff
+        let rNeck = mix(CatRigSpec.bodyNeck.0, CatRigSpec.bodyNeck.1, up) * m.neckScale * (isLong ? 1.24 : 1.0)
         let uSteps = hi ? 10 : 5
         let dSteps = hi ? 8 : 3
 
@@ -447,6 +450,43 @@ private final class RigWorkspace {
         spans.append(Span(part: Self.partBody, a: startIdx, b: count - 1, rim: 0))
         chestAt = startIdx + uSteps
 
+        // 1.5 Long-hair Lion-Mane Chest Ruff & Fluffy Belly Curtain Locks (strictly attached in 3D!)
+        if isLong {
+            let fwdW = frame.dir(Vec3(0, 0, 1))
+            let sideW = frame.dir(Vec3(1, 0, 0))
+            let upW = frame.dir(Vec3(0, 1, 0))
+            let ruffScale = m.bodyScale
+
+            // Lush fluffy chest mane puff + 3 delicate downward-flaring fur-ruff tufts!
+            let ruffCenter = rig.chest + fwdW * (9.5 * ruffScale) - upW * (2.5 * ruffScale)
+            let maneStart = count
+            addOriented(Self.partBody, ruffCenter, sideW, upW, fwdW, 13.8 * ruffScale, 11.2 * ruffScale, 10.2 * ruffScale)
+            spans.append(Span(part: Self.partBody, a: maneStart, b: maneStart, rim: 0))
+
+            // 3 sculpted chest-ruff fur locks (left, center, right) flaring gently outward/downward
+            let ruffLocks: [(s: Double, f: Double, d: Double, rS: Double, rU: Double, rF: Double)] = [
+                ( 0.0, 13.5, -10.5, 5.2, 6.8, 5.0),
+                ( 11.2,  8.0,  -6.5, 6.2, 5.8, 4.8),
+                (-11.2,  8.0,  -6.5, 6.2, 5.8, 4.8),
+                ( 14.2,  1.5,  -0.8, 6.4, 4.8, 4.6),
+                (-14.2,  1.5,  -0.8, 6.4, 4.8, 4.6)
+            ]
+            for lk in ruffLocks {
+                let p = rig.chest + sideW * (lk.s * ruffScale) + fwdW * (lk.f * ruffScale) + upW * (lk.d * ruffScale)
+                let idx = count
+                addOriented(Self.partBody, p, sideW, upW, fwdW, lk.rS * ruffScale, lk.rU * ruffScale, lk.rF * ruffScale)
+                spans.append(Span(part: Self.partBody, a: idx, b: idx, rim: 0))
+            }
+
+            // Soft long-hair belly skirt / flank fluff tufts draping slightly below the torso
+            for (u, drop) in [(0.26, -7.2), (0.56, -7.8)] as [(Double, Double)] {
+                let fp = rig.pelvis.lerped(to: rig.chest, t: u) + upW * (drop * ruffScale)
+                let idx = count
+                addOriented(Self.partBody, fp, sideW, upW, fwdW, 9.6 * ruffScale, 5.6 * ruffScale, 7.6 * ruffScale)
+                spans.append(Span(part: Self.partBody, a: idx, b: idx, rim: 0))
+            }
+        }
+
         // 2. 4 Articulated Legs & Feet (`1..4`)
         let legs: [SolvedLeg] = [rig.legFL, rig.legFR, rig.legBL, rig.legBR]
         let legSteps = hi ? 8 : 4
@@ -459,9 +499,9 @@ private final class RigWorkspace {
                 leg.knee.y * 1.7 - (leg.hip.y + leg.paw.y) * 0.35,
                 leg.knee.z * 1.7 - (leg.hip.z + leg.paw.z) * 0.35
             )
-            let r0 = (leg.isFront ? CatRigSpec.bodyFront.0 : mix(CatRigSpec.bodyBack0.0, CatRigSpec.bodyBack0.1, up)) * m.legScale
-            let r1 = (leg.isFront ? CatRigSpec.bodyFront.1 : mix(CatRigSpec.bodyBack1.0, CatRigSpec.bodyBack1.1, up)) * m.legScale
-            let r2 = CatRigSpec.bodyPaw * m.pawScale
+            let r0 = (leg.isFront ? CatRigSpec.bodyFront.0 : mix(CatRigSpec.bodyBack0.0, CatRigSpec.bodyBack0.1, up)) * m.legScale * legFluff
+            let r1 = (leg.isFront ? CatRigSpec.bodyFront.1 : mix(CatRigSpec.bodyBack1.0, CatRigSpec.bodyBack1.1, up)) * m.legScale * legFluff
+            let r2 = CatRigSpec.bodyPaw * m.pawScale * (isLong ? 1.12 : 1.0)
             for k in 0...legSteps {
                 let u = Double(k) / Double(legSteps)
                 let rad = (1 - u) * (1 - u) * r0 + 2 * u * (1 - u) * r1 + u * u * r2
@@ -485,13 +525,22 @@ private final class RigWorkspace {
                 floorY: rootY
             )
             spans.append(Span(part: partId, a: startIdx, b: count - 1, rim: 1))
+
+            // Fluffy hind-thigh "pantaloons" feather-tufts for long-haired cats!
+            if isLong && !leg.isFront {
+                let fwdW = frame.dir(Vec3(0, 0, 1))
+                let pStart = count
+                let pantPos = leg.knee - fwdW * (5.2 * m.legScale) + Vec3(0, -1.5, 0)
+                addSphere(partId, pantPos, 8.2 * m.legScale, floorY: rootY)
+                spans.append(Span(part: partId, a: pStart, b: pStart, rim: 0))
+            }
         }
 
-        // 3. 12-segment Tail (`Qq = 5`)
+        // 3. 12-segment Tail (`Qq = 5`) — swells into a glorious fluffy plume for long-haired cats!
         startIdx = count
         let tailN = CatRigSpec.tailN
         for i in 0...tailN {
-            addSphere(Self.partTail, rig.tail[i], SolvedCatRig.tailRadius(Double(i), proportion: proportion), floorY: nil)
+            addSphere(Self.partTail, rig.tail[i], SolvedCatRig.tailRadius(Double(i), proportion: proportion, furLength: furLength), floorY: nil)
             if hi && i < tailN {
                 let pPrev = rig.tail[max(0, i - 1)]
                 let pCur = rig.tail[i]
@@ -502,12 +551,25 @@ private final class RigWorkspace {
                     (9.0 * (pCur.y + pNext.y) - pPrev.y - pNext2.y) / 16.0,
                     (9.0 * (pCur.z + pNext.z) - pPrev.z - pNext2.z) / 16.0
                 )
-                addSphere(Self.partTail, midPt, SolvedCatRig.tailRadius(Double(i) + 0.5, proportion: proportion), floorY: nil)
+                addSphere(Self.partTail, midPt, SolvedCatRig.tailRadius(Double(i) + 0.5, proportion: proportion, furLength: furLength), floorY: nil)
             }
         }
         spans.append(Span(part: Self.partTail, a: startIdx, b: count - 1, rim: 1))
 
-        // 4. Skull (`lA = 6`)
+        // Feathered underside plume tufts draping gracefully along a long-haired tail!
+        if isLong {
+            for (k, idx) in [2, 4, 6, 8, 10, 12].enumerated() where idx <= tailN {
+                let baseR = SolvedCatRig.tailRadius(Double(idx), proportion: proportion, furLength: .long)
+                let tan = (rig.tail[min(tailN, idx + 1)] - rig.tail[max(0, idx - 1)]).normalized(fallback: Vec3(0, 1, 0))
+                let droopDir = (Vec3(0, -1, 0) - tan * 0.25).normalized(fallback: Vec3(0, -1, 0))
+                let plumePos = rig.tail[idx] + droopDir * (baseR * (k % 2 == 0 ? 0.56 : 0.42))
+                let tStart = count
+                addSphere(Self.partTail, plumePos, baseR * (k % 2 == 0 ? 0.72 : 0.64), floorY: rootY)
+                spans.append(Span(part: Self.partTail, a: tStart, b: tStart, rim: 0))
+            }
+        }
+
+        // 4. Skull (`lA = 6`) + Iconic Ragdoll/Persian Fluffy Cheek-Tuft Locks!
         let hx = rig.headAxisX
         let hy = rig.headAxisY
         let hz = rig.headAxisZ
@@ -515,6 +577,21 @@ private final class RigWorkspace {
         startIdx = count
         addOriented(Self.partSkull, rig.head, hx, hy, hz, sk.0, sk.1, sk.2)
         spans.append(Span(part: Self.partSkull, a: startIdx, b: count - 1, rim: 2))
+
+        if isLong {
+            // Iconic fluffy cheek sideburn tufts (two soft staggered fur locks flaring outward on each cheek!)
+            for side in [1.0, -1.0] {
+                let c1 = count
+                let p1 = rig.headPoint(side * sk.0 * 0.90, -sk.1 * 0.14, sk.2 * 0.04)
+                addOriented(Self.partSkull, p1, hx, hy, hz, sk.0 * 0.34, sk.1 * 0.24, sk.2 * 0.28)
+                spans.append(Span(part: Self.partSkull, a: c1, b: c1, rim: 0))
+
+                let c2 = count
+                let p2 = rig.headPoint(side * sk.0 * 0.80, -sk.1 * 0.44, sk.2 * 0.10)
+                addOriented(Self.partSkull, p2, hx, hy, hz, sk.0 * 0.36, sk.1 * 0.26, sk.2 * 0.30)
+                spans.append(Span(part: Self.partSkull, a: c2, b: c2, rim: 0))
+            }
+        }
 
         // 5. Ears (`EARL = 7`, `EARR = 8`) + skull base weld
         let earSpecs: [(Int, Double, CatPose.Ear)] = [
@@ -992,6 +1069,7 @@ public enum CatRenderer {
         public var coat: CatCoat
         public var customCoat: CustomCatProfile?
         public var proportion: CatProportion
+        public var furLength: CatFurLength
         public var showBones: Bool
         public var showShadow: Bool
         public var showPlatform: Bool
@@ -1002,6 +1080,7 @@ public enum CatRenderer {
             coat: CatCoat = .black,
             customCoat: CustomCatProfile? = nil,
             proportion: CatProportion = .classic,
+            furLength: CatFurLength = .short,
             showBones: Bool = false,
             showShadow: Bool = true,
             showPlatform: Bool = false,
@@ -1011,6 +1090,7 @@ public enum CatRenderer {
             self.coat = coat
             self.customCoat = customCoat
             self.proportion = proportion
+            self.furLength = furLength
             self.showBones = showBones
             self.showShadow = showShadow
             self.showPlatform = showPlatform
@@ -1111,9 +1191,10 @@ public enum CatRenderer {
 
         // Solve 3D skeleton IK & build initial low-res ellipsoids for ground shadow
         let proportion = options.proportion
+        let furLength = options.furLength
         let rig = CatRigSolver.solve(pose, proportion: proportion)
         let ws = RigWorkspace.current()
-        ws.buildEllipsoids(rig: rig, pose: pose, proportion: proportion, hi: false)
+        ws.buildEllipsoids(rig: rig, pose: pose, proportion: proportion, furLength: furLength, hi: false)
 
         // 1. Multi-layer projected 3D ellipsoid ground shadow (`Aq`)
         if options.showShadow {
@@ -1125,7 +1206,7 @@ public enum CatRenderer {
 
         // 3. Hi-res ellipsoids (if high scale) + support projection + 9-part SDF metaball blend
         if hi {
-            ws.buildEllipsoids(rig: rig, pose: pose, proportion: proportion, hi: true)
+            ws.buildEllipsoids(rig: rig, pose: pose, proportion: proportion, furLength: furLength, hi: true)
         }
         ws.projectSupports(dirStep: dirStep)
         ws.evaluateSDF(scale: effScale, dirStep: dirStep, rig: rig, pose: pose, proportion: proportion)
@@ -1153,16 +1234,16 @@ public enum CatRenderer {
         ctx.clip()
         if let custom = options.customCoat {
             if let stripeColor = palette.stripe {
-                drawStripes(in: ctx, ws: ws, rig: rig, pose: pose, stripeColor: stripeColor, proportion: proportion, hi: hi)
+                drawStripes(in: ctx, ws: ws, rig: rig, pose: pose, stripeColor: stripeColor, proportion: proportion, furLength: furLength, hi: hi)
             }
             if let patches = custom.patches {
                 drawCustomPatches(in: ctx, rig: rig, patches: patches)
             }
             if let white = custom.whiteMarkings {
-                drawCustomWhiteMarkings(in: ctx, rig: rig, white: white, proportion: proportion)
+                drawCustomWhiteMarkings(in: ctx, rig: rig, white: white, proportion: proportion, furLength: furLength)
             }
         } else if let stripeColor = palette.stripe {
-            drawStripes(in: ctx, ws: ws, rig: rig, pose: pose, stripeColor: stripeColor, proportion: proportion, hi: hi)
+            drawStripes(in: ctx, ws: ws, rig: rig, pose: pose, stripeColor: stripeColor, proportion: proportion, furLength: furLength, hi: hi)
             if options.coat == .lihuaWhite {
                 drawLiHuaWhiteMarkings(in: ctx, rig: rig)
             }
@@ -1623,9 +1704,11 @@ public enum CatRenderer {
         pose: CatPose,
         stripeColor: CGColor,
         proportion: CatProportion = .classic,
+        furLength: CatFurLength = .short,
         hi: Bool
     ) {
         let m = CatRigSpec.ProportionMetrics.metrics(for: proportion)
+        let bodyFluff: Double = furLength == .long ? 1.11 : 1.0
         let frame = rig.frame
         let steps = hi ? 28 : 16
         ctx.setFillColor(stripeColor)
@@ -1648,9 +1731,9 @@ public enum CatRenderer {
         // Torso stripes
         let up = rig.up
         let slScale = clamp(pow(28.0 / max(rig.spineLen, 8.0), 0.25), 0.93, 1.13)
-        let rPelvis = mix(14.8, 19.0, up) * slScale * m.bodyScale
-        let rMid = mix(14.4, 19.0, up) * slScale * m.bodyScale
-        let rChest = mix(14.6, 16.4, up) * slScale * m.bodyScale
+        let rPelvis = mix(14.8, 19.0, up) * slScale * m.bodyScale * bodyFluff
+        let rMid = mix(14.4, 19.0, up) * slScale * m.bodyScale * bodyFluff
+        let rChest = mix(14.6, 16.4, up) * slScale * m.bodyScale * bodyFluff
         let torsoBands: [(Double, Double, Double)] = [
             (-0.02, 1.5, 1.9), (0.24, 1.95, 2.1), (0.49, 1.5, 2.1), (0.74, 1.95, 2.1), (0.98, 1.45, 1.9)
         ]
@@ -1706,8 +1789,8 @@ public enum CatRenderer {
             let tan = (rig.tail[idx + 1] - rig.tail[idx]).normalized(fallback: Vec3(0, 1, 0))
             drawSurfaceBand(
                 in: ctx, ws: ws,
-                sampleAt: ringSampler(center: pos, tangent: tan, upHint: viewUp, radius: SolvedCatRig.tailRadius(u, proportion: proportion), arcSpan: 1.75),
-                halfWidth: 1.25 * (proportion == .round ? 1.18 : 1.0), steps: 10, depthBias: 2.0, taper: false
+                sampleAt: ringSampler(center: pos, tangent: tan, upHint: viewUp, radius: SolvedCatRig.tailRadius(u, proportion: proportion, furLength: furLength), arcSpan: 1.75),
+                halfWidth: 1.25 * (furLength == .long ? 1.45 : (proportion == .round ? 1.18 : 1.0)), steps: 10, depthBias: 2.0, taper: false
             )
         }
         ctx.fillPath()
@@ -1718,7 +1801,7 @@ public enum CatRenderer {
             for u in [10.9, 11.4, 12.0] {
                 let idx = min(tailN - 1, Int(floor(u)))
                 let pt = CatRigSolver.projectRigYDown(rig.tail[idx].lerped(to: rig.tail[idx + 1], t: u - Double(idx)))
-                let r = SolvedCatRig.tailRadius(u, proportion: proportion) + 0.9
+                let r = SolvedCatRig.tailRadius(u, proportion: proportion, furLength: furLength) + 1.2
                 ctx.move(to: CGPoint(x: pt.x + r, y: pt.y))
                 ctx.addArc(center: CGPoint(x: pt.x, y: pt.y), radius: CGFloat(r), startAngle: 0, endAngle: CGFloat(tau), clockwise: false)
             }
@@ -1842,9 +1925,9 @@ public enum CatRenderer {
     }
 
     /// Declarative white-spotting renderer for custom AI-generated cat profiles.
-    private static func drawCustomWhiteMarkings(in ctx: CGContext, rig: SolvedCatRig, white: WhiteMarkingSpec, proportion: CatProportion = .classic) {
+    private static func drawCustomWhiteMarkings(in ctx: CGContext, rig: SolvedCatRig, white: WhiteMarkingSpec, proportion: CatProportion = .classic, furLength: CatFurLength = .short) {
         let m = CatRigSpec.ProportionMetrics.metrics(for: proportion)
-        let bs = m.bodyScale
+        let bs = m.bodyScale * (furLength == .long ? 1.16 : 1.0)
         let hs = m.skull.0 / CatRigSpec.skull.0
         let sinE = CatRigSpec.sinElev
         let cosE = CatRigSpec.cosElev

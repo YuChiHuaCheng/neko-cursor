@@ -621,9 +621,20 @@ public struct SolvedCatRig: Sendable {
     }
 
     @inline(__always)
-    public static func tailRadius(_ index: Double, proportion: CatProportion = .classic) -> Double {
+    public static func tailRadius(_ index: Double, proportion: CatProportion = .classic, furLength: CatFurLength = .short) -> Double {
         let m = CatRigSpec.ProportionMetrics.metrics(for: proportion)
-        let u = pow(index / Double(CatRigSpec.tailN), 0.9)
+        let f = index / Double(CatRigSpec.tailN)
+        if furLength == .long {
+            // Luxurious bottle-brush / plume long-hair tail (Ragdoll / Persian / Maine Coon!):
+            // Starts plush at base, swells into a big fluffy feather-duster plume through the mid-body,
+            // and finishes in a big soft cloud tip!
+            let baseR = max(m.tailR0, 5.6) * 1.12
+            let peakBoost = 5.4 * sin(pow(f, 0.72) * .pi)
+            let tipR = max(m.tailR1, 3.6) * 1.75
+            let linear = baseR + (tipR - baseR) * pow(f, 0.85)
+            return linear + peakBoost
+        }
+        let u = pow(f, 0.9)
         return m.tailR0 + (m.tailR1 - m.tailR0) * u
     }
 }

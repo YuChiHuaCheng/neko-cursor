@@ -18,6 +18,7 @@ public struct CatMiniPreview: NSViewRepresentable {
     public var coat: CatCoat
     public var customCoat: CustomCatProfile?
     public var proportion: CatProportion
+    public var furLength: CatFurLength
     public var clip: CatClip
     public var progress: Double
     public var yaw: Double
@@ -30,6 +31,7 @@ public struct CatMiniPreview: NSViewRepresentable {
         coat: CatCoat,
         customCoat: CustomCatProfile? = nil,
         proportion: CatProportion = .classic,
+        furLength: CatFurLength = .short,
         clip: CatClip = .sit,
         progress: Double = 0.0,
         yaw: Double = -.pi / 4.0,
@@ -41,6 +43,7 @@ public struct CatMiniPreview: NSViewRepresentable {
         self.coat = coat
         self.customCoat = customCoat
         self.proportion = proportion
+        self.furLength = furLength
         self.clip = clip
         self.progress = progress
         self.yaw = yaw
@@ -58,6 +61,7 @@ public struct CatMiniPreview: NSViewRepresentable {
         nsView.coat = coat
         nsView.customCoat = customCoat
         nsView.proportion = proportion
+        nsView.furLength = furLength
         nsView.clip = clip
         nsView.progress = progress
         nsView.yaw = yaw
@@ -73,6 +77,7 @@ public final class CatStaticCanvasView: NSView {
     public var coat: CatCoat = .black
     public var customCoat: CustomCatProfile? = nil
     public var proportion: CatProportion = .classic
+    public var furLength: CatFurLength = .short
     public var clip: CatClip = .sit
     public var progress: Double = 0.0
     public var yaw: Double = -.pi / 4.0
@@ -98,6 +103,7 @@ public final class CatStaticCanvasView: NSView {
                 coat: coat,
                 customCoat: customCoat,
                 proportion: proportion,
+                furLength: furLength,
                 showBones: showBones,
                 showShadow: true,
                 showPlatform: showPlatform,
@@ -149,6 +155,7 @@ public struct MenuBarPopoverView: View {
                 coat: settings.coat,
                 customCoat: settings.activeCustomCoat,
                 proportion: settings.proportion,
+                furLength: settings.furLength,
                 clip: settings.isEnabled ? .idle : .sleep,
                 progress: 0.15,
                 yaw: -.pi / 4.0,
@@ -214,7 +221,7 @@ public struct MenuBarPopoverView: View {
                         settings.selectBuiltInCoat(coat)
                     } label: {
                         VStack(spacing: 4) {
-                            CatMiniPreview(coat: coat, proportion: settings.proportion, clip: .sit, progress: 0.0, yaw: -.pi / 4.0, ppuRatio: 0.50)
+                            CatMiniPreview(coat: coat, proportion: settings.proportion, furLength: settings.furLength, clip: .sit, progress: 0.0, yaw: -.pi / 4.0, ppuRatio: 0.50)
                                 .frame(width: 42, height: 42)
                                 .background(selected ? CatTheme.paper : CatTheme.ground.opacity(0.75), in: Circle())
                                 .overlay(
@@ -260,7 +267,7 @@ public struct MenuBarPopoverView: View {
                                 settings.selectCustomCoat(custom.id)
                             } label: {
                                 VStack(spacing: 3) {
-                                    CatMiniPreview(coat: .black, customCoat: custom, proportion: settings.proportion, clip: .sit, progress: 0.0, yaw: -.pi / 4.0, ppuRatio: 0.50)
+                                    CatMiniPreview(coat: .black, customCoat: custom, proportion: settings.proportion, furLength: settings.furLength, clip: .sit, progress: 0.0, yaw: -.pi / 4.0, ppuRatio: 0.50)
                                         .frame(width: 42, height: 42)
                                         .background(selected ? CatTheme.paper : CatTheme.ground.opacity(0.75), in: Circle())
                                         .overlay(
@@ -294,6 +301,7 @@ public struct MenuBarPopoverView: View {
                                 coat: settings.coat,
                                 customCoat: settings.activeCustomCoat,
                                 proportion: prop,
+                                furLength: settings.furLength,
                                 clip: .sit,
                                 progress: 0.1,
                                 yaw: -.pi / 4.0,
@@ -305,6 +313,48 @@ public struct MenuBarPopoverView: View {
                                     .font(.system(size: 11.5, weight: selected ? .bold : .semibold))
                                     .foregroundStyle(CatTheme.ink)
                                 Text(prop.subtitle)
+                                    .font(.system(size: 9.5, weight: .medium))
+                                    .foregroundStyle(CatTheme.text)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(selected ? CatTheme.amber.opacity(0.24) : CatTheme.ground.opacity(0.65), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .stroke(selected ? CatTheme.amber : CatTheme.line, lineWidth: selected ? 1.8 : 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            // Fur Length Switcher (短毛 vs 长毛)
+            HStack(spacing: 8) {
+                ForEach(CatFurLength.allCases) { fl in
+                    let selected = settings.furLength == fl
+                    Button {
+                        settings.furLength = fl
+                    } label: {
+                        HStack(spacing: 7) {
+                            CatMiniPreview(
+                                coat: settings.coat,
+                                customCoat: settings.activeCustomCoat,
+                                proportion: settings.proportion,
+                                furLength: fl,
+                                clip: .walk,
+                                progress: 0.25,
+                                yaw: -.pi / 3.0,
+                                ppuRatio: 0.46
+                            )
+                            .frame(width: 28, height: 28)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(fl.displayName)
+                                    .font(.system(size: 11.5, weight: selected ? .bold : .semibold))
+                                    .foregroundStyle(CatTheme.ink)
+                                Text(fl.subtitle)
                                     .font(.system(size: 9.5, weight: .medium))
                                     .foregroundStyle(CatTheme.text)
                                     .lineLimit(1)

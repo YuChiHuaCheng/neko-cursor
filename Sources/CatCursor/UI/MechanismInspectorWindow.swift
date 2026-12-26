@@ -172,7 +172,7 @@ private struct MechanismInspectorRootView: View {
     private var topBar: some View {
         HStack(spacing: 12) {
             HStack(spacing: 8) {
-                CatMiniPreview(coat: settings.coat, customCoat: settings.activeCustomCoat, proportion: settings.proportion, clip: .sit, progress: 0.0, yaw: -.pi / 4.0, ppuRatio: 0.50)
+                CatMiniPreview(coat: settings.coat, customCoat: settings.activeCustomCoat, proportion: settings.proportion, furLength: settings.furLength, clip: .sit, progress: 0.0, yaw: -.pi / 4.0, ppuRatio: 0.50)
                     .frame(width: 30, height: 30)
                 Text("猫咪光标")
                     .font(.system(size: 16, weight: .bold, design: .rounded))
@@ -231,6 +231,7 @@ private struct MechanismInspectorRootView: View {
                 coat: settings.coat,
                 customCoat: settings.activeCustomCoat,
                 proportion: settings.proportion,
+                furLength: settings.furLength,
                 clip: vm.selectedClip,
                 progress: currentProgress,
                 yaw: activeYaw,
@@ -431,6 +432,7 @@ private struct MechanismInspectorRootView: View {
                                         coat: settings.coat,
                                         customCoat: settings.activeCustomCoat,
                                         proportion: settings.proportion,
+                                        furLength: settings.furLength,
                                         clip: clip,
                                         progress: progress,
                                         yaw: -.pi / 4,
@@ -480,6 +482,7 @@ private struct MechanismInspectorRootView: View {
                                                 coat: settings.coat,
                                                 customCoat: settings.activeCustomCoat,
                                                 proportion: settings.proportion,
+                                                furLength: settings.furLength,
                                                 clip: clip,
                                                 progress: p,
                                                 yaw: -.pi / 4.0,

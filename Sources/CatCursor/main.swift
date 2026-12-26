@@ -320,16 +320,16 @@ private func exportVisualStyleComparisonSheet(jsonPath: String, to outPath: Stri
     ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
 
     let perchYaw = CatStateMachine.canonicalRestYaw
-    let items: [(clip: CatClip, progress: Double, yaw: Double, drowsy: Bool)] = [
-        (.sit, 0.15, perchYaw, false),
-        (.loaf, 0.15, perchYaw, false),
-        (.loaf, 0.15, perchYaw, true),
-        (.lieDown, 0.45, perchYaw, false),
-        (.sleep, 0.35, perchYaw, false)
+    let items: [(clip: CatClip, progress: Double, yaw: Double, coat: CatCoat, useCustom: Bool)] = [
+        (.sit, 0.15, perchYaw, .black, true),
+        (.walk, 0.25, -.pi / 3.0, .black, true),
+        (.loaf, 0.15, perchYaw, .black, true),
+        (.sit, 0.15, perchYaw, .white, false),
+        (.walk, 0.25, -.pi / 3.0, .black, false)
     ]
-    let proportions: [CatProportion] = [.round, .classic]
+    let furLengths: [CatFurLength] = [.short, .long]
 
-    for (rIdx, prop) in proportions.enumerated() {
+    for (rIdx, furLen) in furLengths.enumerated() {
         let row = rows - 1 - rIdx
         for (cIdx, item) in items.enumerated() {
             let rect = CGRect(x: cIdx * cell, y: row * cell, width: cell, height: cell)
@@ -338,21 +338,18 @@ private func exportVisualStyleComparisonSheet(jsonPath: String, to outPath: Stri
             ctx.addPath(CGPath(roundedRect: card, cornerWidth: 22, cornerHeight: 22, transform: nil))
             ctx.fillPath()
 
-            var pose = CatAnimations.evaluate(clip: item.clip, progress: item.progress, yaw: item.yaw)
-            if item.drowsy {
-                pose.eyes.open = 0.42
-                pose.head.pitch += 4.0 * CatPose.deg
-            }
+            let pose = CatAnimations.evaluate(clip: item.clip, progress: item.progress, yaw: item.yaw)
             CatRenderer.draw(
                 in: ctx,
                 rect: card,
                 pose: pose,
                 yaw: item.yaw,
-                pixelsPerUnit: 78.0,
+                pixelsPerUnit: 74.0,
                 options: CatRenderer.RenderOptions(
-                    coat: .black,
-                    customCoat: profile,
-                    proportion: prop,
+                    coat: item.coat,
+                    customCoat: item.useCustom ? profile : nil,
+                    proportion: .round,
+                    furLength: furLen,
                     showBones: false,
                     showShadow: true,
                     showPlatform: false

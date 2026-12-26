@@ -708,6 +708,7 @@ public final class CatOverlayWindow {
             coat: settings.coat,
             customCoat: settings.activeCustomCoat,
             proportion: settings.proportion,
+            furLength: settings.furLength,
             showBones: settings.showBones,
             showShadow: true,
             showPlatform: false

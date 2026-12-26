@@ -128,6 +128,28 @@ public enum CatProportion: String, CaseIterable, Codable, Sendable, Identifiable
     }
 }
 
+/// Coat hair length preset (短毛顺滑 vs 长毛蓬松大围脖大尾巴).
+public enum CatFurLength: String, CaseIterable, Codable, Sendable, Identifiable {
+    case short
+    case long
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .short: return "短毛"
+        case .long: return "长毛"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .short: return "顺滑干练短毛"
+        case .long: return "蓬松围脖大尾巴"
+        }
+    }
+}
+
 /// Available feline coat palettes (Black & Orange match cat-cursor-xi.vercel.app verbatim, plus LiHua White).
 public enum CatCoat: String, CaseIterable, Codable, Sendable, Identifiable {
     case black

@@ -11,6 +11,7 @@ public final class AppSettings: ObservableObject {
         static let coat = "catcursor.coat"
         static let activeCustomCoatID = "catcursor.activeCustomCoatID"
         static let proportion = "catcursor.proportion"
+        static let furLength = "catcursor.furLength"
         static let sizeScale = "catcursor.sizeScale"
         static let followMode = "catcursor.followMode"
         static let pointerDotStyle = "catcursor.pointerDotStyle"
@@ -61,6 +62,11 @@ public final class AppSettings: ObservableObject {
     /// Overall silhouette proportion preset (`经典修长` vs `圆润团子`).
     @Published public var proportion: CatProportion {
         didSet { defaults.set(proportion.rawValue, forKey: Keys.proportion) }
+    }
+
+    /// Coat hair length preset (`短毛` vs `长毛`).
+    @Published public var furLength: CatFurLength {
+        didSet { defaults.set(furLength.rawValue, forKey: Keys.furLength) }
     }
 
     /// Cat render scale multiplier (`0.6` to `1.6`, default `1.0`).
@@ -130,6 +136,7 @@ public final class AppSettings: ObservableObject {
         self.coat = (defaults.string(forKey: Keys.coat).flatMap(CatCoat.init)) ?? .black
         self.activeCustomCoatID = defaults.string(forKey: Keys.activeCustomCoatID)
         self.proportion = (defaults.string(forKey: Keys.proportion).flatMap(CatProportion.init)) ?? .round
+        self.furLength = (defaults.string(forKey: Keys.furLength).flatMap(CatFurLength.init)) ?? .short
         let savedScale = defaults.object(forKey: Keys.sizeScale) as? Double ?? 1.0
         self.sizeScale = min(max(savedScale, 0.6), 1.6)
         self.followMode = (defaults.string(forKey: Keys.followMode).flatMap(CursorFollowMode.init)) ?? .onPointer
@@ -200,8 +207,14 @@ public final class AppSettings: ObservableObject {
     }
 
     public func selectCustomCoat(_ id: String) {
-        if customCoats.contains(where: { $0.id == id }) {
+        if let profile = customCoats.first(where: { $0.id == id }) {
             activeCustomCoatID = id
+            if let fl = profile.furLength.flatMap(CatFurLength.init) {
+                furLength = fl
+            }
+            if let pr = profile.proportion.flatMap(CatProportion.init) {
+                proportion = pr
+            }
         }
     }
 
