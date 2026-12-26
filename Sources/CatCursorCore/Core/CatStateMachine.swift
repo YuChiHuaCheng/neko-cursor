@@ -169,6 +169,8 @@ public final class CatStateMachine: @unchecked Sendable {
     private var lastScrollWasPrecise: Bool = false
     private var scrollIdleTimer: Double = 0.0
     private var scrollSoundCooldown: Double = 0.0
+    private var scrollDirX: Double = 0.0
+    private var scrollDirY: Double = 1.0
 
     // Oscillation / shake detection state
     private var motionSamples: [MotionSample] = []
@@ -318,7 +320,9 @@ public final class CatStateMachine: @unchecked Sendable {
         triggerClickAction(clip: .bothPaws, intensity: 1.0)
     }
 
-    /// Feeds macOS trackpad (precise pixel) or stepped mouse-wheel deltas into smooth 3-stage 3D rolling.
+    /// Feeds macOS trackpad (precise 2D pixel) or stepped mouse-wheel deltas into smooth 360° directional 3D rolling.
+    /// In AppKit `NSEvent`: `+deltaX` moves content right on screen, `+deltaY` moves content down on screen,
+    /// matching `targetYaw = atan2(dirRight, dirDown)` (`0` = down, `±π` = up, `+π/2` = right, `-π/2` = left).
     public func handleScroll(
         deltaX: Double,
         deltaY: Double,
@@ -327,8 +331,7 @@ public final class CatStateMachine: @unchecked Sendable {
     ) {
         guard config.reactToScroll else { return }
         guard !isDragging else { return }
-        let primary = abs(deltaY) >= abs(deltaX) ? deltaY : deltaX
-        let mag = abs(primary)
+        let mag = hypot(deltaX, deltaY)
         guard mag > (isPrecise ? 0.45 : 0.08) else { return }
 
         idleDuration = 0
@@ -340,23 +343,37 @@ public final class CatStateMachine: @unchecked Sendable {
         scrollIdleTimer = 0.0
         lastScrollWasPrecise = isPrecise
 
-        if !isMomentum {
-            if primary > 0 {
-                targetYaw = 0.0
+        // Update 360° roll heading from the actual 2D scroll vector (up/down/left/right/diagonal)
+        if !isMomentum || rollStage == .inactive {
+            let nx = deltaX / mag
+            let ny = deltaY / mag
+            let dot = nx * scrollDirX + ny * scrollDirY
+            if rollStage == .inactive || dot < 0.0 {
+                // Fresh roll or sharp direction reversal: snap vector immediately so there is zero lag
+                scrollDirX = nx
+                scrollDirY = ny
             } else {
-                targetYaw = (yaw >= 0) ? 1.12 : -1.12
+                // Smooth micro-jitter along trackpad diagonal while preserving crisp 360° steering
+                let bx = scrollDirX * 0.55 + nx * 0.45
+                let by = scrollDirY * 0.55 + ny * 0.45
+                let bLen = hypot(bx, by)
+                if bLen > 1e-4 {
+                    scrollDirX = bx / bLen
+                    scrollDirY = by / bLen
+                }
             }
+            targetYaw = atan2(scrollDirX, scrollDirY)
         }
 
+        // Always somersault FORWARD (`+`) along `targetYaw` so the cat physically rolls in the exact swipe direction!
         if isPrecise {
-            let deltaRad = primary * 0.054
+            let deltaRad = mag * 0.054
             rollAngle += deltaRad
-            let instVel = min(15.0, max(-15.0, deltaRad * 60.0))
+            let instVel = min(15.0, deltaRad * 60.0)
             rollAngularVelocity = rollAngularVelocity * 0.45 + instVel * 0.55
         } else {
-            let sign = primary >= 0 ? 1.0 : -1.0
-            let stepImpulse = sign * min(12.5, max(6.8, mag * 3.4))
-            rollAngularVelocity = min(15.5, max(-15.5, rollAngularVelocity * 0.45 + stepImpulse))
+            let stepImpulse = min(12.5, max(6.8, mag * 3.4))
+            rollAngularVelocity = min(15.5, rollAngularVelocity * 0.45 + stepImpulse)
         }
 
         if activeOneShot != .spinAndFall && activeOneShot != .meow {
@@ -694,9 +711,9 @@ public final class CatStateMachine: @unchecked Sendable {
             fascinatedHeadYaw *= exp(-14.0 * dt)
             fascinatedHeadRoll *= exp(-14.0 * dt)
 
-            // Update facing yaw from travel direction when moving
+            // Update facing yaw from travel direction when moving (don't let tiny trackpad jitter override active scroll heading!)
             if !suppressedBySleepDeadzone && !suppressedBySitDeadzone && activeOneShot != .wakeUp {
-                if effectiveStepDist > 1.2 {
+                if effectiveStepDist > (isRollingNow ? 6.0 : 1.2) {
                     targetYaw = atan2(rawDx, -rawDy)
                 } else if perchState == .settled {
                     targetYaw = Self.canonicalRestYaw
@@ -711,13 +728,18 @@ public final class CatStateMachine: @unchecked Sendable {
             }
 
             let desiredYawForAnchor = (perchState == .settled && !activeClickPin) ? Self.canonicalRestYaw : yaw
-            targetPosition = Self.computeAlignedBodyCenter(
-                pointer: pointerPosition,
-                clip: currentClip,
-                yaw: desiredYawForAnchor,
-                followMode: followMode,
-                pixelsPerUnit: pixelsPerUnit
-            )
+            if isRollingNow && effectiveStepDist < 6.0 {
+                // Roll cleanly in place without swinging body center sideways when turning 180° to face scroll direction!
+                targetPosition = position
+            } else {
+                targetPosition = Self.computeAlignedBodyCenter(
+                    pointer: pointerPosition,
+                    clip: currentClip,
+                    yaw: desiredYawForAnchor,
+                    followMode: followMode,
+                    pixelsPerUnit: pixelsPerUnit
+                )
+            }
 
             // Freeze body position during sleep deadzone or in-place wake-up stretch
             if !suppressedBySleepDeadzone && activeOneShot != .wakeUp {
@@ -767,9 +789,9 @@ public final class CatStateMachine: @unchecked Sendable {
             }
         }
 
-        // Smooth 360° yaw tracking
+        // Smooth 360° yaw tracking (extra snappy while steering into a 360° trackpad scroll roll!)
         let yawDelta = Self.shortestAngleDelta(from: yaw, to: targetYaw)
-        let yawRateGain: Double = isDragging ? 13.0 : (isFascinatedTracking ? 4.5 : (perchState == .walkingToPerch ? 11.0 : 15.0))
+        let yawRateGain: Double = isRollingNow ? 26.0 : (isDragging ? 13.0 : (isFascinatedTracking ? 4.5 : (perchState == .walkingToPerch ? 11.0 : 15.0)))
         yaw = Self.wrapAngle(yaw + yawDelta * (1.0 - exp(-yawRateGain * dt)))
         let instantYawRate = Self.shortestAngleDelta(from: prevYaw, to: yaw) / dt
 

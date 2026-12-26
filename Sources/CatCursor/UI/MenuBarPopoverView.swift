@@ -225,6 +225,7 @@ public struct MenuBarPopoverView: View {
     public let onOpenInspector: () -> Void
     public let onOpenAccessibility: () -> Void
     public let onQuit: () -> Void
+    public var onContentHeightChange: ((CGFloat) -> Void)? = nil
 
     private let quickTriggers: [(label: String, icon: String, clip: CatClip)] = [
         ("喵呜", "waveform", .meow),
@@ -248,7 +249,16 @@ public struct MenuBarPopoverView: View {
         .padding(14)
         .frame(width: 360, alignment: .top)
         .fixedSize(horizontal: true, vertical: true)
-        .transaction { $0.animation = nil }
+        .background(
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { onContentHeightChange?(geo.size.height) }
+                    .onChange(of: geo.size.height) { newHeight in
+                        onContentHeightChange?(newHeight)
+                    }
+            }
+        )
+        .frame(minWidth: 360, maxWidth: 360, maxHeight: .infinity, alignment: .top)
         .background(CatTheme.ground)
         .foregroundStyle(CatTheme.ink)
     }
@@ -315,9 +325,7 @@ public struct MenuBarPopoverView: View {
         isExpanded: Binding<Bool>
     ) -> some View {
         Button {
-            var tx = Transaction()
-            tx.disablesAnimations = true
-            withTransaction(tx) {
+            withAnimation(.easeOut(duration: 0.16)) {
                 isExpanded.wrappedValue.toggle()
             }
         } label: {
@@ -333,9 +341,10 @@ public struct MenuBarPopoverView: View {
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(CatTheme.text)
                     .lineLimit(1)
-                Image(systemName: isExpanded.wrappedValue ? "chevron.down" : "chevron.right")
+                Image(systemName: "chevron.right")
                     .font(.system(size: 9.5, weight: .bold))
                     .foregroundStyle(CatTheme.text.opacity(0.75))
+                    .rotationEffect(.degrees(isExpanded.wrappedValue ? 90 : 0))
                     .frame(width: 12)
             }
             .contentShape(Rectangle())
@@ -517,6 +526,7 @@ public struct MenuBarPopoverView: View {
         }
         .padding(11)
         .background(CatTheme.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipped()
     }
 
     // MARK: - Size & Pointer Mode
@@ -648,6 +658,7 @@ public struct MenuBarPopoverView: View {
         }
         .padding(11)
         .background(CatTheme.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipped()
     }
 
     // MARK: - Audio & Reactions
@@ -695,6 +706,7 @@ public struct MenuBarPopoverView: View {
         }
         .padding(11)
         .background(CatTheme.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipped()
     }
 
     private func reactionChip(title: String, icon: String, isOn: Binding<Bool>) -> some View {
@@ -725,9 +737,7 @@ public struct MenuBarPopoverView: View {
         VStack(alignment: .leading, spacing: settings.showReminderSection ? 8 : 0) {
             HStack(spacing: 6) {
                 Button {
-                    var tx = Transaction()
-                    tx.disablesAnimations = true
-                    withTransaction(tx) {
+                    withAnimation(.easeOut(duration: 0.16)) {
                         settings.showReminderSection.toggle()
                     }
                 } label: {
@@ -755,9 +765,10 @@ public struct MenuBarPopoverView: View {
                                 .font(.system(size: 10.5, weight: .medium))
                                 .foregroundStyle(CatTheme.text)
                         }
-                        Image(systemName: settings.showReminderSection ? "chevron.down" : "chevron.right")
+                        Image(systemName: "chevron.right")
                             .font(.system(size: 9.5, weight: .bold))
                             .foregroundStyle(CatTheme.text.opacity(0.75))
+                            .rotationEffect(.degrees(settings.showReminderSection ? 90 : 0))
                             .frame(width: 12)
                     }
                     .contentShape(Rectangle())
@@ -830,6 +841,7 @@ public struct MenuBarPopoverView: View {
         }
         .padding(11)
         .background(CatTheme.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipped()
     }
 
     private static func formatClockTime(_ date: Date) -> String {
@@ -885,6 +897,7 @@ public struct MenuBarPopoverView: View {
         }
         .padding(11)
         .background(CatTheme.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipped()
     }
 
     // MARK: - Footer

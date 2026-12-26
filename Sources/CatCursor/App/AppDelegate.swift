@@ -64,6 +64,88 @@ private final class DisplayLinkDriver: @unchecked Sendable {
     }
 }
 
+/// Flipped container keeping SwiftUI menu content nailed to `y = 0` (the top edge right below the menu bar arrow)
+/// while the popover's bottom edge smoothly glides up and down.
+private final class FlippedPopoverContainerView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+/// Hosts `MenuBarPopoverView` pinned strictly to the top edge (`y = 0`) and drives a silky 60/120Hz
+/// cubic ease-out height transition on `NSPopover.contentSize` so ONLY the bottom edge moves.
+@MainActor
+private final class TopAnchoredPopoverController: NSViewController {
+    private let hostingView: NSHostingView<MenuBarPopoverView>
+    private weak var popover: NSPopover?
+    private let fixedWidth: CGFloat = 360
+
+    private var currentHeight: CGFloat = 0
+    private var animStartHeight: CGFloat = 0
+    private var animTargetHeight: CGFloat = 0
+    private var animStartTime: CFTimeInterval = 0
+    private var isAnimatingHeight: Bool = false
+    private let animDuration: CFTimeInterval = 0.16
+
+    init(rootView: MenuBarPopoverView, popover: NSPopover) {
+        self.hostingView = NSHostingView(rootView: rootView)
+        self.popover = popover
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let container = FlippedPopoverContainerView(frame: NSRect(x: 0, y: 0, width: fixedWidth, height: 320))
+        container.wantsLayer = true
+        container.layer?.masksToBounds = true
+        hostingView.translatesAutoresizingMaskIntoConstraints = true
+        hostingView.frame = container.bounds
+        container.addSubview(hostingView)
+        self.view = container
+    }
+
+    func updateContentHeight(_ rawHeight: CGFloat) {
+        let target = ceil(max(120, rawHeight))
+        guard currentHeight > 1 else {
+            // Initial layout before/at popover open: snap immediately with zero animation
+            currentHeight = target
+            animTargetHeight = target
+            isAnimatingHeight = false
+            applyHeight(target)
+            return
+        }
+        guard abs(target - animTargetHeight) > 0.5 else { return }
+        animStartHeight = currentHeight
+        animTargetHeight = target
+        animStartTime = CACurrentMediaTime()
+        isAnimatingHeight = true
+    }
+
+    func stepAnimation(now: CFTimeInterval) {
+        guard isAnimatingHeight else { return }
+        let elapsed = now - animStartTime
+        let t = min(1.0, max(0.0, elapsed / animDuration))
+        // Cubic ease-out: crisp immediate response with buttery deceleration
+        let inv = 1.0 - t
+        let eased = 1.0 - inv * inv * inv
+        let nextHeight = (t >= 1.0) ? animTargetHeight : round(animStartHeight + (animTargetHeight - animStartHeight) * eased)
+        currentHeight = nextHeight
+        applyHeight(nextHeight)
+        if t >= 1.0 {
+            isAnimatingHeight = false
+        }
+    }
+
+    private func applyHeight(_ h: CGFloat) {
+        let size = NSSize(width: fixedWidth, height: h)
+        preferredContentSize = size
+        popover?.contentSize = size
+        view.frame.size = size
+        // Pin hostingView at y = 0 in flipped coords so top edge NEVER shifts downward!
+        hostingView.frame = NSRect(x: 0, y: 0, width: fixedWidth, height: max(h, animTargetHeight))
+    }
+}
+
 /// Coordinates the macOS Menu Bar status item, global overlay window, input/volume monitors,
 /// behavioral state machine, audio synthesizer, and Mechanism Inspector window.
 @MainActor
@@ -90,6 +172,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
 
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
+    private weak var activePopoverController: TopAnchoredPopoverController?
     private var displayLinkDriver: DisplayLinkDriver?
     private var fallbackTimer: Timer?
     private var lastFrameTimestamp: CFTimeInterval = CACurrentMediaTime()
@@ -149,6 +232,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
 
     public func popoverDidClose(_ notification: Notification) {
         // Release SwiftUI hosting view hierarchy & mini-preview backing stores immediately when closed!
+        activePopoverController = nil
         popover.contentViewController = nil
     }
 
@@ -172,12 +256,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
             },
             onQuit: {
                 NSApp.terminate(nil)
+            },
+            onContentHeightChange: { [weak self] height in
+                self?.activePopoverController?.updateContentHeight(height)
             }
         )
-        let hosting = NSHostingController(rootView: view)
-        hosting.sizingOptions = [.preferredContentSize]
-        hosting.view.autoresizingMask = [.width, .minYMargin]
-        popover.contentViewController = hosting
+        let controller = TopAnchoredPopoverController(rootView: view, popover: popover)
+        activePopoverController = controller
+        popover.contentViewController = controller
     }
 
     @objc private func togglePopover(_ sender: AnyObject?) {
@@ -317,6 +403,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
             let now = CACurrentMediaTime()
             let dt = now - lastFrameTimestamp
             lastFrameTimestamp = now
+
+            // Drive buttery 60/120Hz VSync top-anchored popover collapse/expand animation
+            activePopoverController?.stepAnimation(now: now)
 
             // Live hot-reload custom-coats.json when edited by the AI Skill (~1.5Hz cheap stat check)
             if now - lastCustomCoatPoll >= 0.65 {
