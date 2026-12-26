@@ -100,6 +100,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
     private var reminderMeowsRemaining: Int = 0
     private var nextReminderMeowAt: CFTimeInterval = 0
     private var lastCatDrawTimestamp: CFTimeInterval = 0
+    private var lastSyncedEnabled: Bool?
+    private var lastSyncedHideSystemCursor: Bool?
     private var cancellables: Set<AnyCancellable> = []
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
@@ -140,7 +142,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
         statusItem = item
 
         popover.behavior = .transient
-        popover.animates = true
+        popover.animates = false
         popover.delegate = self
         // Lazy popover: do NOT instantiate SwiftUI MenuBarPopoverView (9+ preview canvases) until clicked!
     }
@@ -174,6 +176,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
         )
         let hosting = NSHostingController(rootView: view)
         hosting.sizingOptions = [.preferredContentSize]
+        hosting.view.autoresizingMask = [.width, .minYMargin]
         popover.contentViewController = hosting
     }
 
@@ -214,15 +217,24 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
             reactToScroll: settings.reactToScroll,
             idleSleepEnabled: settings.idleSleepEnabled
         )
-        statusItem?.button?.image = MenuBarIconRenderer.makeMenuBarTemplateIcon(isPaused: !settings.isEnabled)
-        if settings.isEnabled {
-            overlayWindow.show()
-            systemCursor.setHidden(settings.hideSystemCursor)
-        } else {
-            systemCursor.restore()
-            soundEngine.syncState(clip: .idle, coat: settings.coat, dt: 1.0 / 60.0, active: false)
-            overlayWindow.hide()
-            pointerDotWindow.hide()
+        let enabledChanged = lastSyncedEnabled != settings.isEnabled
+        let hideCursorChanged = lastSyncedHideSystemCursor != settings.hideSystemCursor
+        lastSyncedEnabled = settings.isEnabled
+        lastSyncedHideSystemCursor = settings.hideSystemCursor
+
+        if enabledChanged {
+            statusItem?.button?.image = MenuBarIconRenderer.makeMenuBarTemplateIcon(isPaused: !settings.isEnabled)
+        }
+        if enabledChanged || hideCursorChanged {
+            if settings.isEnabled {
+                overlayWindow.show()
+                systemCursor.setHidden(settings.hideSystemCursor)
+            } else {
+                systemCursor.restore()
+                soundEngine.syncState(clip: .idle, coat: settings.coat, dt: 1.0 / 60.0, active: false)
+                overlayWindow.hide()
+                pointerDotWindow.hide()
+            }
         }
     }
 

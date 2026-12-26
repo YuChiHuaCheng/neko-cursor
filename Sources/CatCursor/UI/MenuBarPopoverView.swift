@@ -58,6 +58,20 @@ public struct CatMiniPreview: NSViewRepresentable {
     }
 
     public func updateNSView(_ nsView: CatStaticCanvasView, context: Context) {
+        let changed =
+            nsView.coat != coat ||
+            nsView.customCoat != customCoat ||
+            nsView.proportion != proportion ||
+            nsView.furLength != furLength ||
+            nsView.clip != clip ||
+            abs(nsView.progress - progress) > 1e-4 ||
+            abs(nsView.yaw - yaw) > 1e-4 ||
+            abs(nsView.ppuRatio - ppuRatio) > 1e-4 ||
+            nsView.showBones != showBones ||
+            nsView.showPlatform != showPlatform ||
+            nsView.activeDirection != activeDirection
+
+        guard changed else { return }
         nsView.coat = coat
         nsView.customCoat = customCoat
         nsView.proportion = proportion
@@ -69,11 +83,31 @@ public struct CatMiniPreview: NSViewRepresentable {
         nsView.showBones = showBones
         nsView.showPlatform = showPlatform
         nsView.activeDirection = activeDirection
-        nsView.needsDisplay = true
+        nsView.invalidateRenderCache()
     }
 }
 
 public final class CatStaticCanvasView: NSView {
+    private struct RenderKey: Hashable {
+        let coat: CatCoat
+        let customCoat: CustomCatProfile?
+        let proportion: CatProportion
+        let furLength: CatFurLength
+        let clip: CatClip
+        let progressQ: Int
+        let yawQ: Int
+        let ppuQ: Int
+        let showBones: Bool
+        let showPlatform: Bool
+        let activeDirection: Int?
+        let pw: Int
+        let ph: Int
+    }
+
+    private static var sharedThumbnailCache: [RenderKey: CGImage] = [:]
+    private static var sharedCacheOrder: [RenderKey] = []
+    private static let maxCachedThumbnails = 64
+
     public var coat: CatCoat = .black
     public var customCoat: CustomCatProfile? = nil
     public var proportion: CatProportion = .classic
@@ -86,30 +120,100 @@ public final class CatStaticCanvasView: NSView {
     public var showPlatform: Bool = false
     public var activeDirection: Int?
 
+    private var cachedImage: CGImage?
+    private var cachedKey: RenderKey?
+
     public override var isOpaque: Bool { false }
+
+    public func invalidateRenderCache() {
+        cachedImage = nil
+        cachedKey = nil
+        needsDisplay = true
+    }
+
+    private func makeRenderKey(pw: Int, ph: Int) -> RenderKey {
+        RenderKey(
+            coat: coat,
+            customCoat: customCoat,
+            proportion: proportion,
+            furLength: furLength,
+            clip: clip,
+            progressQ: Int((progress * 1000.0).rounded()),
+            yawQ: Int((yaw * 1000.0).rounded()),
+            ppuQ: Int((ppuRatio * 1000.0).rounded()),
+            showBones: showBones,
+            showPlatform: showPlatform,
+            activeDirection: activeDirection,
+            pw: pw,
+            ph: ph
+        )
+    }
 
     public override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.clear(bounds)
-        let pose = CatAnimations.evaluate(clip: clip, progress: progress, yaw: yaw)
-        let side = Double(min(bounds.width, bounds.height))
-        CatRenderer.draw(
-            in: ctx,
-            rect: bounds,
-            pose: pose,
-            yaw: yaw,
-            pixelsPerUnit: side * ppuRatio,
-            options: CatRenderer.RenderOptions(
-                coat: coat,
-                customCoat: customCoat,
-                proportion: proportion,
-                furLength: furLength,
-                showBones: showBones,
-                showShadow: true,
-                showPlatform: showPlatform,
-                platformActiveDirection: activeDirection
-            )
-        )
+        let scale = max(1.0, window?.backingScaleFactor ?? 2.0)
+        let pw = max(1, Int(ceil(bounds.width * scale)))
+        let ph = max(1, Int(ceil(bounds.height * scale)))
+        let key = makeRenderKey(pw: pw, ph: ph)
+
+        if cachedImage == nil || cachedKey != key {
+            if let hit = Self.sharedThumbnailCache[key] {
+                cachedImage = hit
+                cachedKey = key
+            } else {
+                let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+                if let bctx = CGContext(
+                    data: nil,
+                    width: pw,
+                    height: ph,
+                    bitsPerComponent: 8,
+                    bytesPerRow: pw * 4,
+                    space: cs,
+                    bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+                ) {
+                    bctx.scaleBy(x: scale, y: scale)
+                    let pose = CatAnimations.evaluate(clip: clip, progress: progress, yaw: yaw)
+                    let side = Double(min(bounds.width, bounds.height))
+                    CatRenderer.draw(
+                        in: bctx,
+                        rect: bounds,
+                        pose: pose,
+                        yaw: yaw,
+                        pixelsPerUnit: side * ppuRatio,
+                        options: CatRenderer.RenderOptions(
+                            coat: coat,
+                            customCoat: customCoat,
+                            proportion: proportion,
+                            furLength: furLength,
+                            showBones: showBones,
+                            showShadow: true,
+                            showPlatform: showPlatform,
+                            platformActiveDirection: activeDirection
+                        )
+                    )
+                    if let img = bctx.makeImage() {
+                        cachedImage = img
+                        cachedKey = key
+                        // Only cache small menu-bar thumbnails (not large Mechanism Inspector canvases)
+                        if pw <= 160 && ph <= 160 {
+                            if Self.sharedThumbnailCache[key] == nil {
+                                Self.sharedCacheOrder.append(key)
+                            }
+                            Self.sharedThumbnailCache[key] = img
+                            while Self.sharedCacheOrder.count > Self.maxCachedThumbnails {
+                                let oldest = Self.sharedCacheOrder.removeFirst()
+                                Self.sharedThumbnailCache.removeValue(forKey: oldest)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if let img = cachedImage {
+            ctx.draw(img, in: bounds)
+        }
     }
 }
 
@@ -132,7 +236,7 @@ public struct MenuBarPopoverView: View {
     ]
 
     public var body: some View {
-        VStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             headerSection
             coatSection
             sizeAndModeSection
@@ -142,7 +246,9 @@ public struct MenuBarPopoverView: View {
             footerSection
         }
         .padding(14)
-        .frame(width: 360)
+        .frame(width: 360, alignment: .top)
+        .fixedSize(horizontal: true, vertical: true)
+        .transaction { $0.animation = nil }
         .background(CatTheme.ground)
         .foregroundStyle(CatTheme.ink)
     }
@@ -209,7 +315,9 @@ public struct MenuBarPopoverView: View {
         isExpanded: Binding<Bool>
     ) -> some View {
         Button {
-            withAnimation(.easeInOut(duration: 0.16)) {
+            var tx = Transaction()
+            tx.disablesAnimations = true
+            withTransaction(tx) {
                 isExpanded.wrappedValue.toggle()
             }
         } label: {
@@ -614,23 +722,25 @@ public struct MenuBarPopoverView: View {
     // MARK: - Scheduled Meow Reminder (3 Meows)
 
     private var reminderSection: some View {
-        TimelineView(.periodic(from: .now, by: 1.0)) { context in
-            VStack(alignment: .leading, spacing: settings.showReminderSection ? 8 : 0) {
-                HStack(spacing: 6) {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.16)) {
-                            settings.showReminderSection.toggle()
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "bell.badge.fill")
-                                .font(.system(size: 10.5, weight: .bold))
-                                .foregroundStyle(CatTheme.text)
-                            Text("喵喵提醒")
-                                .font(.system(size: 11.5, weight: .bold))
-                                .foregroundStyle(CatTheme.ink)
-                            Spacer()
-                            if let target = settings.reminderDate {
+        VStack(alignment: .leading, spacing: settings.showReminderSection ? 8 : 0) {
+            HStack(spacing: 6) {
+                Button {
+                    var tx = Transaction()
+                    tx.disablesAnimations = true
+                    withTransaction(tx) {
+                        settings.showReminderSection.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "bell.badge.fill")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(CatTheme.text)
+                        Text("喵喵提醒")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundStyle(CatTheme.ink)
+                        Spacer()
+                        if let target = settings.reminderDate {
+                            TimelineView(.periodic(from: .now, by: 1.0)) { context in
                                 HStack(spacing: 4) {
                                     Circle()
                                         .fill(CatTheme.amber)
@@ -639,34 +749,35 @@ public struct MenuBarPopoverView: View {
                                         .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                                         .foregroundStyle(CatTheme.ink)
                                 }
-                            } else {
-                                Text("到点喵 3 声")
-                                    .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(CatTheme.text)
                             }
-                            Image(systemName: settings.showReminderSection ? "chevron.down" : "chevron.right")
-                                .font(.system(size: 9.5, weight: .bold))
-                                .foregroundStyle(CatTheme.text.opacity(0.75))
-                                .frame(width: 12)
+                        } else {
+                            Text("到点喵 3 声")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(CatTheme.text)
                         }
-                        .contentShape(Rectangle())
+                        Image(systemName: settings.showReminderSection ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(CatTheme.text.opacity(0.75))
+                            .frame(width: 12)
                     }
-                    .buttonStyle(.plain)
-
-                    if settings.reminderDate != nil {
-                        Button("取消") {
-                            settings.clearReminder()
-                        }
-                        .font(.system(size: 10, weight: .bold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(CatTheme.dim, in: Capsule())
-                        .foregroundStyle(CatTheme.ink)
-                        .buttonStyle(.plain)
-                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
 
-                if settings.showReminderSection {
+                if settings.reminderDate != nil {
+                    Button("取消") {
+                        settings.clearReminder()
+                    }
+                    .font(.system(size: 10, weight: .bold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(CatTheme.dim, in: Capsule())
+                    .foregroundStyle(CatTheme.ink)
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if settings.showReminderSection {
                 HStack(spacing: 6) {
                     ForEach([(5, "5分钟"), (15, "15分钟"), (30, "30分钟"), (60, "1小时")], id: \.0) { mins, label in
                         Button {
@@ -715,11 +826,10 @@ public struct MenuBarPopoverView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                } // end if showReminderSection
-            }
-            .padding(11)
-            .background(CatTheme.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            } // end if showReminderSection
         }
+        .padding(11)
+        .background(CatTheme.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private static func formatClockTime(_ date: Date) -> String {

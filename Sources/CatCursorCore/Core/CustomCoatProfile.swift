@@ -2,7 +2,7 @@ import Foundation
 import CoreGraphics
 
 /// Configurable white-spotting markings for custom cat profiles (e.g., 狸花加白, 蓝白, 橘白, 奶牛, 布偶).
-public struct WhiteMarkingSpec: Codable, Equatable, Sendable {
+public struct WhiteMarkingSpec: Codable, Equatable, Hashable, Sendable {
     public var colorHex: String
     public var belly: Bool
     public var bellyScale: Double
@@ -40,7 +40,7 @@ public struct WhiteMarkingSpec: Codable, Equatable, Sendable {
 }
 
 /// Optional accent patches for Calico (三花), Siamese/Ragdoll (重点色), Cow (奶牛斑), Xianchan (衔蝉), or odd-colored ears/tail tip.
-public struct PatchMarkingSpec: Codable, Equatable, Sendable {
+public struct PatchMarkingSpec: Codable, Equatable, Hashable, Sendable {
     public var earLeftHex: String?
     public var earRightHex: String?
     public var faceMaskHex: String?
@@ -85,7 +85,7 @@ public struct PatchMarkingSpec: Codable, Equatable, Sendable {
 
 /// Declarative, cross-platform custom cat profile shared identically between macOS and Windows
 /// and authored/fine-tuned by the companion AI Skill (`cat-cursor-customizer`).
-public struct CustomCatProfile: Codable, Equatable, Sendable, Identifiable {
+public struct CustomCatProfile: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String
     public var furHex: String
