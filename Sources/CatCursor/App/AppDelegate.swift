@@ -172,7 +172,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
                 NSApp.terminate(nil)
             }
         )
-        popover.contentViewController = NSHostingController(rootView: view)
+        let hosting = NSHostingController(rootView: view)
+        hosting.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = hosting
     }
 
     @objc private func togglePopover(_ sender: AnyObject?) {

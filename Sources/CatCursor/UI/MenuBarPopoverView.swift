@@ -200,20 +200,53 @@ public struct MenuBarPopoverView: View {
         }
     }
 
+    // MARK: - Collapsible Card Header Helper
+
+    private func collapsibleHeader(
+        title: String,
+        icon: String,
+        summary: String,
+        isExpanded: Binding<Bool>
+    ) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.16)) {
+                isExpanded.wrappedValue.toggle()
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(CatTheme.text)
+                Text(title)
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundStyle(CatTheme.ink)
+                Spacer()
+                Text(summary)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(CatTheme.text)
+                    .lineLimit(1)
+                Image(systemName: isExpanded.wrappedValue ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(CatTheme.text.opacity(0.75))
+                    .frame(width: 12)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: - Coat Palette
 
     private var coatSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("毛色外观")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(CatTheme.text)
-                Spacer()
-                Text(settings.activeCoatDisplayName)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(CatTheme.ink)
-            }
+        VStack(alignment: .leading, spacing: settings.showCoatSection ? 8 : 0) {
+            collapsibleHeader(
+                title: "毛色与体型",
+                icon: "pawprint.fill",
+                summary: "\(settings.activeCoatDisplayName) · \(settings.proportion.displayName) · \(settings.furLength.displayName)",
+                isExpanded: $settings.showCoatSection
+            )
 
+            if settings.showCoatSection {
             HStack(spacing: 4) {
                 ForEach(CatCoat.allCases) { coat in
                     let selected = (settings.activeCustomCoatID == nil) && (settings.coat == coat)
@@ -372,6 +405,7 @@ public struct MenuBarPopoverView: View {
                     .buttonStyle(.plain)
                 }
             }
+            } // end if showCoatSection
         }
         .padding(11)
         .background(CatTheme.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -380,7 +414,15 @@ public struct MenuBarPopoverView: View {
     // MARK: - Size & Pointer Mode
 
     private var sizeAndModeSection: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: settings.showSizeSection ? 10 : 0) {
+            collapsibleHeader(
+                title: "尺寸与指针",
+                icon: "cursorarrow",
+                summary: "\(Int(round(settings.sizeScale * 100)))% · \(settings.followMode.displayName) · \(settings.pointerDotStyle.displayName)",
+                isExpanded: $settings.showSizeSection
+            )
+
+            if settings.showSizeSection {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
                     Label("小猫尺寸", systemImage: "arrow.up.left.and.down.right.magnifyingglass")
@@ -494,6 +536,7 @@ public struct MenuBarPopoverView: View {
                     .buttonStyle(.plain)
                 }
             }
+            } // end if showSizeSection
         }
         .padding(11)
         .background(CatTheme.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -502,7 +545,15 @@ public struct MenuBarPopoverView: View {
     // MARK: - Audio & Reactions
 
     private var behaviorAndAudioSection: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: settings.showAudioSection ? 10 : 0) {
+            collapsibleHeader(
+                title: "音效与互动",
+                icon: settings.soundEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                summary: settings.soundEnabled ? "音量 \(Int(round(settings.soundVolume * 100)))%" : "已静音",
+                isExpanded: $settings.showAudioSection
+            )
+
+            if settings.showAudioSection {
             HStack(spacing: 8) {
                 Button {
                     settings.soundEnabled.toggle()
@@ -532,6 +583,7 @@ public struct MenuBarPopoverView: View {
                 reactionChip(title: "滚轮翻滚", icon: "computermouse", isOn: $settings.reactToScroll)
                 reactionChip(title: "静止打盹", icon: "moon.zzz", isOn: $settings.idleSleepEnabled)
             }
+            } // end if showAudioSection
         }
         .padding(11)
         .background(CatTheme.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -563,37 +615,58 @@ public struct MenuBarPopoverView: View {
 
     private var reminderSection: some View {
         TimelineView(.periodic(from: .now, by: 1.0)) { context in
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: settings.showReminderSection ? 8 : 0) {
                 HStack(spacing: 6) {
-                    Label("喵喵提醒", systemImage: "bell.badge.fill")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(CatTheme.text)
-                    Spacer()
-                    if let target = settings.reminderDate {
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(CatTheme.amber)
-                                .frame(width: 6, height: 6)
-                            Text("\(Self.formatClockTime(target)) · 剩 \(Self.formatRemaining(until: target, now: context.date))")
-                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(CatTheme.ink)
-                            Button("取消") {
-                                settings.clearReminder()
-                            }
-                            .font(.system(size: 10, weight: .bold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(CatTheme.dim, in: Capsule())
-                            .foregroundStyle(CatTheme.ink)
-                            .buttonStyle(.plain)
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            settings.showReminderSection.toggle()
                         }
-                    } else {
-                        Text("到点喵喵叫 3 声")
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(CatTheme.text.opacity(0.8))
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "bell.badge.fill")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundStyle(CatTheme.text)
+                            Text("喵喵提醒")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundStyle(CatTheme.ink)
+                            Spacer()
+                            if let target = settings.reminderDate {
+                                HStack(spacing: 4) {
+                                    Circle()
+                                        .fill(CatTheme.amber)
+                                        .frame(width: 6, height: 6)
+                                    Text("\(Self.formatClockTime(target)) · 剩 \(Self.formatRemaining(until: target, now: context.date))")
+                                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(CatTheme.ink)
+                                }
+                            } else {
+                                Text("到点喵 3 声")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(CatTheme.text)
+                            }
+                            Image(systemName: settings.showReminderSection ? "chevron.down" : "chevron.right")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundStyle(CatTheme.text.opacity(0.75))
+                                .frame(width: 12)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    if settings.reminderDate != nil {
+                        Button("取消") {
+                            settings.clearReminder()
+                        }
+                        .font(.system(size: 10, weight: .bold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(CatTheme.dim, in: Capsule())
+                        .foregroundStyle(CatTheme.ink)
+                        .buttonStyle(.plain)
                     }
                 }
 
+                if settings.showReminderSection {
                 HStack(spacing: 6) {
                     ForEach([(5, "5分钟"), (15, "15分钟"), (30, "30分钟"), (60, "1小时")], id: \.0) { mins, label in
                         Button {
@@ -642,6 +715,7 @@ public struct MenuBarPopoverView: View {
                     }
                     .buttonStyle(.plain)
                 }
+                } // end if showReminderSection
             }
             .padding(11)
             .background(CatTheme.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -669,11 +743,15 @@ public struct MenuBarPopoverView: View {
     // MARK: - Quick Triggers
 
     private var quickActionsSection: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text("互动彩蛋")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(CatTheme.text)
+        VStack(alignment: .leading, spacing: settings.showQuickActionsSection ? 7 : 0) {
+            collapsibleHeader(
+                title: "互动彩蛋",
+                icon: "sparkles",
+                summary: "\(quickTriggers.count) 个动作",
+                isExpanded: $settings.showQuickActionsSection
+            )
 
+            if settings.showQuickActionsSection {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                 ForEach(quickTriggers, id: \.label) { item in
                     Button {
@@ -693,6 +771,7 @@ public struct MenuBarPopoverView: View {
                     .buttonStyle(.plain)
                 }
             }
+            } // end if showQuickActionsSection
         }
         .padding(11)
         .background(CatTheme.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -701,58 +780,35 @@ public struct MenuBarPopoverView: View {
     // MARK: - Footer
 
     private var footerSection: some View {
-        VStack(spacing: 8) {
-            if !isAccessibilityTrusted {
-                Button {
-                    onOpenAccessibility()
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "hand.raised.circle")
-                            .font(.system(size: 12, weight: .semibold))
-                        Text("开启辅助功能权限，以支持全局点击互动")
-                            .font(.system(size: 11, weight: .medium))
-                        Spacer()
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 10, weight: .bold))
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(CatTheme.amber.opacity(0.24), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .foregroundStyle(CatTheme.ink)
-                }
-                .buttonStyle(.plain)
-            }
-
-            HStack(spacing: 8) {
-                Button {
-                    onOpenInspector()
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "figure.walk.motion")
-                            .font(.system(size: 12, weight: .semibold))
-                        Text("动作实验室")
-                            .font(.system(size: 12, weight: .semibold))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(CatTheme.ink, in: Capsule())
-                    .foregroundStyle(Color.white)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    onQuit()
-                } label: {
-                    Text("退出")
+        HStack(spacing: 8) {
+            Button {
+                onOpenInspector()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "figure.walk.motion")
                         .font(.system(size: 12, weight: .semibold))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(CatTheme.paper, in: Capsule())
-                        .overlay(Capsule().stroke(CatTheme.line, lineWidth: 1))
-                        .foregroundStyle(CatTheme.text)
+                    Text("动作实验室")
+                        .font(.system(size: 12, weight: .semibold))
                 }
-                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(CatTheme.ink, in: Capsule())
+                .foregroundStyle(Color.white)
             }
+            .buttonStyle(.plain)
+
+            Button {
+                onQuit()
+            } label: {
+                Text("退出")
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(CatTheme.paper, in: Capsule())
+                    .overlay(Capsule().stroke(CatTheme.line, lineWidth: 1))
+                    .foregroundStyle(CatTheme.text)
+            }
+            .buttonStyle(.plain)
         }
     }
 }

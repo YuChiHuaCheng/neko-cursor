@@ -25,6 +25,11 @@ public final class AppSettings: ObservableObject {
         static let idleSleepEnabled = "catcursor.idleSleepEnabled"
         static let showBones = "catcursor.showBones"
         static let reminderTimestamp = "catcursor.reminderTimestamp"
+        static let showCoatSection = "catcursor.ui.showCoatSection"
+        static let showSizeSection = "catcursor.ui.showSizeSection"
+        static let showAudioSection = "catcursor.ui.showAudioSection"
+        static let showReminderSection = "catcursor.ui.showReminderSection"
+        static let showQuickActionsSection = "catcursor.ui.showQuickActionsSection"
     }
 
     @Published public var isEnabled: Bool {
@@ -130,6 +135,23 @@ public final class AppSettings: ObservableObject {
     /// UI picker scratch time (defaults to 15 minutes from now) so SwiftUI views need no `@State`.
     @Published public var reminderPickerDate: Date = Date().addingTimeInterval(15 * 60)
 
+    // Persisted expand/collapse states for each Menu Bar popover card (keeps popover compact & tidy!)
+    @Published public var showCoatSection: Bool {
+        didSet { defaults.set(showCoatSection, forKey: Keys.showCoatSection) }
+    }
+    @Published public var showSizeSection: Bool {
+        didSet { defaults.set(showSizeSection, forKey: Keys.showSizeSection) }
+    }
+    @Published public var showAudioSection: Bool {
+        didSet { defaults.set(showAudioSection, forKey: Keys.showAudioSection) }
+    }
+    @Published public var showReminderSection: Bool {
+        didSet { defaults.set(showReminderSection, forKey: Keys.showReminderSection) }
+    }
+    @Published public var showQuickActionsSection: Bool {
+        didSet { defaults.set(showQuickActionsSection, forKey: Keys.showQuickActionsSection) }
+    }
+
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.isEnabled = defaults.object(forKey: Keys.isEnabled) as? Bool ?? true
@@ -161,6 +183,11 @@ public final class AppSettings: ObservableObject {
         } else {
             self.reminderDate = nil
         }
+        self.showCoatSection = defaults.object(forKey: Keys.showCoatSection) as? Bool ?? true
+        self.showSizeSection = defaults.object(forKey: Keys.showSizeSection) as? Bool ?? false
+        self.showAudioSection = defaults.object(forKey: Keys.showAudioSection) as? Bool ?? false
+        self.showReminderSection = defaults.object(forKey: Keys.showReminderSection) as? Bool ?? false
+        self.showQuickActionsSection = defaults.object(forKey: Keys.showQuickActionsSection) as? Bool ?? true
         self.reloadCustomCoatsFromDisk(syncActiveFromFile: false)
     }
 
