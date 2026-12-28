@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Metal
 import QuartzCore
 import IOSurface
@@ -508,16 +509,30 @@ public final class CatOverlayWindow {
         var dotDraw: DotDrawSpec?
     }
 
+    private typealias CursorSeedFn = @convention(c) () -> Int32
+    private static let currentCursorSeedFn: CursorSeedFn? = {
+        guard let handle = dlopen(nil, RTLD_NOW),
+              let sym = dlsym(handle, "CGSCurrentCursorSeed") else {
+            return nil
+        }
+        return unsafeBitCast(sym, to: CursorSeedFn.self)
+    }()
+
     private let panel: NSPanel
     private let rootView: NSView
     private let rootLayer = CALayer()
     private let dotLayer = CALayer()
+    private let systemCursorLayer = CALayer()
     private let catLayer = CALayer()
     private let catPresenter: CatPresenter?
     private let dotSize: CGFloat = 56
     private var panelSize: CGFloat = 236
     private var currentScreenFrame: CGRect = .zero
     private var isVisible = false
+    private var lastSystemCursorSeed: Int32 = -1
+    private var lastSystemCursorRefresh: CFTimeInterval = 0
+    private var mirroredCursorSize: CGSize = .zero
+    private var mirroredCursorHotSpot: CGPoint = .zero
 
     // Keep at most one render in flight and one pending job, both scheduled on main.
     // Only the render queue touches the surface pools.
@@ -587,6 +602,15 @@ public final class CatOverlayWindow {
         dotLayer.isHidden = true
         rootLayer.addSublayer(dotLayer)
 
+        // Mirrored native macOS cursor layer positioned strictly BELOW `catLayer` (zPosition 0.5 < 1.0)
+        // so when "系统箭头：保留" is enabled, the cat naturally walks over and hides the arrow just like the yarn ball!
+        systemCursorLayer.anchorPoint = .zero
+        systemCursorLayer.backgroundColor = nil
+        systemCursorLayer.isOpaque = false
+        systemCursorLayer.zPosition = 0.5
+        systemCursorLayer.isHidden = true
+        rootLayer.addSublayer(systemCursorLayer)
+
         catLayer.bounds = CGRect(x: 0, y: 0, width: panelSize, height: panelSize)
         catLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         catLayer.backgroundColor = nil
@@ -598,7 +622,7 @@ public final class CatOverlayWindow {
 
         // Let the run loop batch geometry and bitmap changes without implicit animation
         // or a forced flush of unrelated AppKit transactions.
-        for layer in [catLayer, dotLayer] {
+        for layer in [catLayer, dotLayer, systemCursorLayer] {
             layer.actions = [
                 "position": NSNull(), "bounds": NSNull(), "hidden": NSNull(),
                 "contents": NSNull(), "contentsScale": NSNull()
@@ -642,6 +666,9 @@ public final class CatOverlayWindow {
         catLayer.contents = nil
         dotLayer.contents = nil
         dotLayer.isHidden = true
+        systemCursorLayer.contents = nil
+        systemCursorLayer.isHidden = true
+        lastSystemCursorSeed = -1
         CATransaction.commit()
         let catRing = catSurfaceRing
         let dotRing = dotSurfaceRing
@@ -670,7 +697,9 @@ public final class CatOverlayWindow {
         drawCat: Bool,
         pointerScreenPos: CGPoint,
         isHeld: Bool,
-        dt: Double
+        dt: Double,
+        editing: Bool = false,
+        showSystemCursorUnderCat: Bool = false
     ) {
         if !isVisible {
             show()
@@ -681,17 +710,26 @@ public final class CatOverlayWindow {
         // Keep panelSize strictly even so `anchorPoint = (0.5, 0.5)` at integer `position` stays pixel-crisp
         let rawSize = Int(ceil(236.0 * max(0.75, settings.sizeScale)))
         let desiredCatSize = CGFloat(rawSize + (rawSize & 1))
-        let catLocalPos = CGPoint(
+        var catLocalPos = CGPoint(
             x: round(snapshot.position.x - currentScreenFrame.minX),
             y: round(snapshot.position.y - currentScreenFrame.minY)
         )
+        // Keep visual avoidance independent of the actual pointer and hit tests.
+        if editing {
+            let p = pointerScreenPos
+            let bounds = NSScreen.screens.first { $0.frame.contains(p) }?.frame ?? currentScreenFrame
+            let gap = 68 * settings.sizeScale
+            catLocalPos.x = round(p.x - currentScreenFrame.minX + (p.x + 2 * gap < bounds.maxX ? gap : -gap))
+            catLocalPos.y = round(p.y - currentScreenFrame.minY + (p.y + 2 * gap < bounds.maxY ? gap : -gap))
+        }
         let dotLocalPos = CGPoint(
             x: round(pointerScreenPos.x - currentScreenFrame.minX),
             y: round(pointerScreenPos.y - currentScreenFrame.minY)
         )
 
         let dotStyle = settings.pointerDotStyle
-        let dotVisible = settings.isEnabled && dotStyle != .off
+        let dotVisible = settings.isEnabled && !editing && dotStyle != .off
+        catLayer.opacity = editing ? 0.32 : 1
         let scale = max(1, panel.backingScaleFactor)
         let scaleChanged = scale != backingScale
         backingScale = scale
@@ -706,6 +744,13 @@ public final class CatOverlayWindow {
             if !dotVisible { dotLayer.contents = nil }
         }
         if dotVisible && dotLayer.position != dotLocalPos { dotLayer.position = dotLocalPos }
+
+        updateMirroredSystemCursor(
+            visible: settings.isEnabled && showSystemCursorUnderCat,
+            pointerLocalPos: dotLocalPos,
+            backingScale: scale,
+            scaleChanged: scaleChanged
+        )
 
         var dotDrawSpec: DotDrawSpec?
 
@@ -767,7 +812,7 @@ public final class CatOverlayWindow {
             let opts = CatRenderer.RenderOptions(
                 coat: settings.coat,
                 customCoat: settings.activeCustomCoat,
-                proportion: settings.proportion,
+                proportion: settings.proportion, face: settings.face,
                 furLength: settings.furLength,
                 showBones: settings.showBones,
                 showShadow: true,
@@ -794,6 +839,83 @@ public final class CatOverlayWindow {
             dotDraw: dotDrawSpec ?? pendingJob?.dotDraw
         )
         startPendingRender()
+    }
+
+    private func updateMirroredSystemCursor(
+        visible: Bool,
+        pointerLocalPos: CGPoint,
+        backingScale: CGFloat,
+        scaleChanged: Bool
+    ) {
+        guard visible else {
+            if !systemCursorLayer.isHidden {
+                systemCursorLayer.isHidden = true
+            }
+            return
+        }
+
+        let seed = Self.currentCursorSeedFn?() ?? -1
+        let now = CACurrentMediaTime()
+        let needsRefresh: Bool
+        if systemCursorLayer.contents == nil || scaleChanged {
+            needsRefresh = true
+        } else if Self.currentCursorSeedFn != nil {
+            needsRefresh = (seed != lastSystemCursorSeed)
+        } else {
+            needsRefresh = (now - lastSystemCursorRefresh >= 0.08)
+        }
+
+        if needsRefresh {
+            lastSystemCursorSeed = seed
+            lastSystemCursorRefresh = now
+            if let cur = NSCursor.currentSystem {
+                let rawSize = cur.image.size
+                if rawSize.width > 0 && rawSize.height > 0 {
+                    let uaScale = UserDefaults(suiteName: "com.apple.universalaccess")?.double(forKey: "mouseDriverCursorSize") ?? 1.0
+                    let cursorScale = CGFloat(uaScale > 0.1 ? min(max(uaScale, 0.5), 4.0) : 1.0)
+                    let displaySize = CGSize(
+                        width: rawSize.width * cursorScale,
+                        height: rawSize.height * cursorScale
+                    )
+                    let displayHotSpot = CGPoint(
+                        x: cur.hotSpot.x * cursorScale,
+                        y: cur.hotSpot.y * cursorScale
+                    )
+                    var proposedRect = NSRect(origin: .zero, size: displaySize)
+                    let pixelScale = backingScale * cursorScale
+                    if let cgImage = cur.image.cgImage(
+                        forProposedRect: &proposedRect,
+                        context: nil,
+                        hints: [.ctm: AffineTransform(scale: pixelScale)]
+                    ) {
+                        mirroredCursorSize = displaySize
+                        mirroredCursorHotSpot = displayHotSpot
+                        systemCursorLayer.bounds = CGRect(origin: .zero, size: displaySize)
+                        systemCursorLayer.contentsScale = backingScale
+                        systemCursorLayer.contents = cgImage
+                    }
+                }
+            }
+        }
+
+        guard mirroredCursorSize.width > 0, mirroredCursorSize.height > 0, systemCursorLayer.contents != nil else {
+            if !systemCursorLayer.isHidden {
+                systemCursorLayer.isHidden = true
+            }
+            return
+        }
+
+        // Convert macOS top-left cursor hotSpot into AppKit Y-up bottom-left layer origin
+        let origin = CGPoint(
+            x: round(pointerLocalPos.x - mirroredCursorHotSpot.x),
+            y: round(pointerLocalPos.y - (mirroredCursorSize.height - mirroredCursorHotSpot.y))
+        )
+        if systemCursorLayer.position != origin {
+            systemCursorLayer.position = origin
+        }
+        if systemCursorLayer.isHidden {
+            systemCursorLayer.isHidden = false
+        }
     }
 
     private func startPendingRender() {

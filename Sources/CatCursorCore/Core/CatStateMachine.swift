@@ -6,6 +6,8 @@ public struct CatBehaviorConfig: Equatable, Sendable {
     public var reactToVolume: Bool
     public var reactToShake: Bool
     public var reactToScroll: Bool
+    public var personality: CatPersonality = .gentle
+    public var proportion: CatProportion = .round
     public var idleSleepEnabled: Bool
 
     public init(
@@ -122,7 +124,16 @@ public final class CatStateMachine: @unchecked Sendable {
     public private(set) var rollCurl: Double = 0.0
 
     public var config: CatBehaviorConfig
-    /// Optional safe screen bounds keeping the cat body completely inside outer display edges.
+    public var editing = false
+    private var brakeDeadline = 0.0
+    private var lastReaction = -10.0
+    private var didGroom = false
+    private var nextGroom: CatClip = .lick
+    private var edgeVisited = false
+    private var automatic: CatClip?
+    private var peekYaw = 0.0
+
+    /// Screen bounds inset by the body extent.
     public var allowedBounds: CGRect? = nil
 
     private var followMode: CursorFollowMode = .onPointer
@@ -430,6 +441,7 @@ public final class CatStateMachine: @unchecked Sendable {
 
     /// Manually triggers any clip (used by Menu Bar quick-action bar).
     public func triggerManualClip(_ clip: CatClip) {
+        automatic = nil
         idleDuration = 0
         isDrowsySitting = false
         isDragging = false
@@ -529,6 +541,17 @@ public final class CatStateMachine: @unchecked Sendable {
         let velRate = effectivePointerSpeed > smoothedPointerSpeed ? 22.0 : 8.5
         smoothedPointerSpeed += (effectivePointerSpeed - smoothedPointerSpeed) * (1.0 - exp(-velRate * dt))
         if smoothedPointerSpeed < 2.0 { smoothedPointerSpeed = 0 }
+
+        if effectiveStepDist > 2 || heldButton != nil {
+            didGroom = false
+        }
+        if let clip = automatic, activeOneShot == clip,
+           effectiveStepDist > 2 || heldButton != nil || editing || config.personality == .calm {
+            activeOneShot = nil
+            automatic = nil
+            switchClip(to: .idle, blendDuration: 0.06)
+        }
+        if activeOneShot != automatic { automatic = nil }
 
         // 2. Oscillation / teasing / shake detection on raw pointer history
         if !isDragging && !suppressedBySleepDeadzone && rollStage == .inactive {
@@ -936,6 +959,8 @@ public final class CatStateMachine: @unchecked Sendable {
             holdTime = 0.0
         }
 
+        updateReactions(speed: effectivePointerSpeed, distance: bodyDistAfterStep, chasing: isChasing)
+
         // Priority arbitration: Drag > PendingClick > One-Shot > Scroll Roll > Fascinated Watch > Perch Walk > Busy > Locomotion/Idle
         if isDragging {
             if currentClip != .drag { switchClip(to: .drag) }
@@ -997,6 +1022,13 @@ public final class CatStateMachine: @unchecked Sendable {
         } else {
             progress = clipTime / max(0.01, currentClip.duration)
             rawPose = CatAnimations.evaluate(clip: currentClip, progress: progress, yaw: yaw, ambientTime: clock)
+        }
+
+        if currentClip == .brake {
+            rawPose.root.z *= 1 + 0.55 * config.proportion.softness
+        }
+        if currentClip == .peek, automatic == .peek {
+            rawPose.root.yaw += Self.shortestAngleDelta(from: yaw, to: peekYaw) * sin(.pi * progress)
         }
 
         // Layer 1: Drowsy half-lidded expression during final ~1.5s of 农民揣 (Loaf) right before sleeping
@@ -1183,6 +1215,48 @@ public final class CatStateMachine: @unchecked Sendable {
         case .inactive:
             break
         }
+    }
+
+    // Reactions are interruptible. A click, drag, scroll or a wake transition always wins.
+    private func updateReactions(speed: Double, distance: Double, chasing: Bool) {
+        let lively = config.personality == .lively
+        var edge: Double?
+        if let bounds = allowedBounds {
+            let p = pointerPosition
+            if p.x <= bounds.minX { edge = -.pi / 2 }
+            else if p.x >= bounds.maxX { edge = .pi / 2 }
+            else if p.y <= bounds.minY { edge = 0 }
+            else if p.y >= bounds.maxY { edge = .pi }
+        }
+        if edge == nil { edgeVisited = false }
+        guard config.personality != .calm, !editing, !isDragging, heldButton == nil,
+              rollStage == .inactive, activeOneShot == nil, pendingClick == nil,
+              !isFascinatedTracking, !isPouncing, !isSystemBusy,
+              currentClip != .sleep, currentClip != .lieDown else {
+            brakeDeadline = 0
+            return
+        }
+        if speed > (lively ? 560 : 900), currentClip == .run { brakeDeadline = clock + 0.38 }
+        guard speed < 18, clock - lastReaction > (lively ? 1.45 : 2.6) else { return }
+        let reaction: CatClip
+        if clock < brakeDeadline && distance < 22 {
+            reaction = .brake
+            brakeDeadline = 0
+        } else if let edge, !edgeVisited, !chasing, idleDuration > 0.15 {
+            edgeVisited = true
+            peekYaw = edge
+            reaction = .peek
+        } else if !didGroom, !chasing, perchState == .settled,
+                  idleDuration > (lively ? 1.35 : 2.65), idleDuration < 5.5 {
+            didGroom = true
+            reaction = nextGroom
+            nextGroom = reaction == .lick ? .wash : .lick
+        } else {
+            return
+        }
+        lastReaction = clock
+        automatic = reaction
+        triggerOneShot(reaction, interruptible: true, blendDuration: reaction == .brake ? 0.05 : 0.18)
     }
 
     private func selectLocomotionOrIdleClip(isMoving: Bool) {

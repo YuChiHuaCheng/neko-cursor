@@ -105,8 +105,14 @@ public struct CustomCatProfile: Codable, Equatable, Hashable, Sendable, Identifi
     public var patches: PatchMarkingSpec?
     /// Optional hair length override (`"short"` or `"long"`) for long-haired breeds (Ragdoll, Maine Coon, Persian).
     public var furLength: String?
-    /// Optional silhouette proportion override (`"classic"` or `"round"`).
+    /// Optional CatProportion raw value.
     public var proportion: String?
+    // Missing values inherit the menu setting. Retired body types use the round silhouette.
+    public var resolvedProportion: CatProportion? {
+        proportion.map { CatProportion(rawValue: $0) ?? .round }
+    }
+    public var faceShape: String?
+    public var personality: String?
 
     public init(
         id: String,
@@ -124,7 +130,9 @@ public struct CustomCatProfile: Codable, Equatable, Hashable, Sendable, Identifi
         whiteMarkings: WhiteMarkingSpec? = nil,
         patches: PatchMarkingSpec? = nil,
         furLength: String? = nil,
-        proportion: String? = nil
+        proportion: String? = nil,
+        faceShape: String? = nil,
+        personality: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -142,6 +150,8 @@ public struct CustomCatProfile: Codable, Equatable, Hashable, Sendable, Identifi
         self.patches = patches
         self.furLength = furLength
         self.proportion = proportion
+        self.faceShape = faceShape
+        self.personality = personality
     }
 }
 
@@ -178,8 +188,8 @@ public enum CustomCoatStore {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
 
-    public static func modificationDate() -> Date? {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path) else {
+    public static func modificationDate(from url: URL? = nil) -> Date? {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: (url ?? fileURL).path) else {
             return nil
         }
         return attrs[.modificationDate] as? Date

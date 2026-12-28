@@ -62,6 +62,50 @@ public enum CatAnimations {
             return evalMeow(t)
         case .roll:
             return evalRollCycle(t)
+        case .wash, .lick:
+            let washing = clip == .wash
+            var p = evalSit(t * 0.35)
+            let lift = win(t, 0, 1, 0.19)
+            let stroke = 0.5 - 0.5 * cosTau(t * (washing ? 3 : 4))
+            let side = yaw < 0 ? 1.0 : -1.0
+            p.head.yaw = side * 0.2
+            p.head.roll += side * lift * (washing ? 0.28 : 0.11)
+            p.head.pitch += lift * (washing ? 0.16 : 0.38 + 0.12 * stroke)
+            p.head.y -= lift * (washing ? 3 : 7 + 2 * stroke)
+            p.eyes.open *= 1 - 0.98 * lift
+            p.eyes.happy = lift
+            p.mouth.open = washing ? 0 : lift * stroke * 0.62
+            var paw = side > 0 ? p.legFL : p.legFR
+            paw.x = side * mix(7.5, washing ? 17 - 7 * stroke : 6, lift)
+            paw.y = lift * (washing ? 40 + 19 * stroke : 33 + stroke)
+            paw.z += lift * (washing ? 10 : 13)
+            paw.curl = 0.75 * lift
+            if side > 0 { p.legFL = paw } else { p.legFR = paw }
+            return p
+        case .brake:
+            var p = evalIdle(t * 0.13)
+            let skid = sin(.pi * pow(t, 0.62))
+            p.root.z += 9 * skid
+            p.root.squash -= 0.14 * skid
+            p.pelvis.y -= 7 * skid
+            p.chest.z -= 5 * skid
+            p.head.pitch -= 0.26 * skid
+            p.legFL.z += 12 * skid
+            p.legFR.z += 12 * skid
+            p.tail.lift += 0.55 * sinTau(t) * (1 - t)
+            p.earL.splay += 0.65 * skid
+            p.earR.splay += 0.65 * skid
+            return p
+        case .peek:
+            var p = evalIdle(t * 0.4)
+            let lean = win(t, 0, 1, 0.32)
+            p.chest.z += 6 * lean
+            p.head.z += 13 * lean
+            p.head.y += 4 * lean
+            p.head.roll += 0.32 * lean * sinTau(t)
+            p.head.yaw += 0.33 * lean * sinTau(t - 0.24)
+            p.tail.curlSide += 0.65 * lean
+            return p
         }
     }
 

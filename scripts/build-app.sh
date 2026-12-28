@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="CatCursor"
+APP_NAME="NekoCursor"
 BUNDLE_DIR="$ROOT_DIR/build/${APP_NAME}.app"
 CONTENTS_DIR="$BUNDLE_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
@@ -20,7 +20,7 @@ echo "==> Building ${APP_NAME} (${BUILD_LABEL})..."
 cd "$ROOT_DIR"
 swift build "${BUILD_ARGS[@]}"
 
-BIN_PATH="$(swift build "${BUILD_ARGS[@]}" --show-bin-path)/${APP_NAME}"
+BIN_PATH="$(swift build "${BUILD_ARGS[@]}" --show-bin-path)/CatCursor"
 if [[ ! -x "$BIN_PATH" ]]; then
   echo "Error: compiled binary not found at $BIN_PATH" >&2
   exit 1
@@ -29,8 +29,8 @@ fi
 echo "==> Assembling ${BUNDLE_DIR}..."
 rm -rf "$BUNDLE_DIR" "$ICONSET_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$ICONSET_DIR"
-cp "$BIN_PATH" "$MACOS_DIR/${APP_NAME}"
-chmod +x "$MACOS_DIR/${APP_NAME}"
+cp "$BIN_PATH" "$MACOS_DIR/CatCursor"
+chmod +x "$MACOS_DIR/CatCursor"
 
 echo "==> Bundling original cat audio assets..."
 cp -R "$ROOT_DIR/Sources/CatCursor/Resources/Sounds" "$RESOURCES_DIR/Sounds"
@@ -64,15 +64,15 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Cat Cursor</string>
+    <string>NekoCursor</string>
     <key>CFBundleDisplayName</key>
-    <string>猫咪光标</string>
+    <string>NekoCursor</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>1.3.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>131</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>

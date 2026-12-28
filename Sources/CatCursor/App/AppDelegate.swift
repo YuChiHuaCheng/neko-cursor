@@ -145,6 +145,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     private var lastMenuCloseTime: CFTimeInterval = 0
     private var displayLinkDriver: DisplayLinkDriver?
     private var fallbackTimer: Timer?
+    private var typingUntil = 0.0
+    private var nextCursorProbe = 0.0
+    private var precisionCursor = false
     private var lastFrameTimestamp: CFTimeInterval = CACurrentMediaTime()
     private var lastCustomCoatPoll: CFTimeInterval = 0
     private var lastCursorHideCheck: CFTimeInterval = 0
@@ -198,7 +201,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
             button.image = MenuBarIconRenderer.makeMenuBarTemplateIcon(isPaused: !settings.isEnabled)
-            button.toolTip = "猫咪光标"
+            button.toolTip = "NekoCursor 1.3"
             button.action = #selector(togglePopover(_:))
             button.target = self
         }
@@ -330,6 +333,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         container.layoutSubtreeIfNeeded()
 
         lastMenuOpenTime = CACurrentMediaTime()
+        // Immediately restore native hardware cursor while interacting with the menu panel
+        lastHideArrowState = false
+        systemCursor.setHidden(false)
         // Order front regardless first so accessory-mode macOS 13–27 ALWAYS surfaces the panel cleanly
         panel.orderFrontRegardless()
         panel.makeKeyAndOrderFront(nil)
@@ -386,6 +392,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             reactToScroll: settings.reactToScroll,
             idleSleepEnabled: settings.idleSleepEnabled
         )
+        stateMachine.config.personality = settings.personality
+        stateMachine.config.proportion = settings.proportion
         let enabledChanged = lastSyncedEnabled != settings.isEnabled
         let hideCursorChanged = lastSyncedHideSystemCursor != settings.hideSystemCursor
         lastSyncedEnabled = settings.isEnabled
@@ -397,7 +405,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         if enabledChanged || hideCursorChanged {
             if settings.isEnabled {
                 overlayWindow.show()
-                systemCursor.setHidden(settings.hideSystemCursor)
+                let menuOpen = (menuPanel?.isVisible == true)
+                let hideHardware = !menuOpen && (settings.hideSystemCursor || SystemCursorController.canHideInBackground)
+                lastHideArrowState = hideHardware
+                systemCursor.setHidden(hideHardware)
             } else {
                 systemCursor.restore()
                 soundEngine.syncState(clip: .idle, coat: settings.coat, dt: 1.0 / 60.0, active: false)
@@ -449,6 +460,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         }
         inputMonitor.onTogglePauseHotkey = { [weak self] in
             self?.settings.isEnabled.toggle()
+        }
+        inputMonitor.onTyping = { [weak self] in
+            self?.typingUntil = CACurrentMediaTime() + 0.85
         }
         inputMonitor.start()
 
@@ -517,12 +531,27 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
                 return
             }
 
-            // Keep native system arrow hidden across app switches without hammering CGS IPC every frame
-            let shouldHideArrow = settings.hideSystemCursor && !(menuPanel?.isVisible == true)
-            if shouldHideArrow != lastHideArrowState || (now - lastCursorHideCheck >= 0.25) {
-                lastHideArrowState = shouldHideArrow
+            // Keep native hardware cursor hidden across app switches whenever the cat is active:
+            // - When "系统箭头：隐藏", hide hardware arrow completely.
+            // - When "系统箭头：保留", hide the topmost hardware arrow plane and mirror the live
+            //   system cursor underneath `catLayer` so the cat naturally covers/hides it like the yarn ball!
+            let menuOpen = (menuPanel?.isVisible == true)
+            if settings.avoidEditing && now >= nextCursorProbe {
+                nextCursorProbe = now + 0.08
+                let current = NSCursor.currentSystem
+                let precision: [NSCursor] = [.iBeam, .iBeamCursorForVerticalLayout, .crosshair,
+                                             .resizeLeftRight, .resizeUpDown, .resizeLeft, .resizeRight,
+                                             .resizeUp, .resizeDown]
+                precisionCursor = precision.contains { $0 == current }
+            }
+            let editing = settings.avoidEditing && !menuOpen && (precisionCursor || now < typingUntil)
+            stateMachine.editing = editing
+            let wantsMirroredSystemCursor = !editing && !settings.hideSystemCursor && !menuOpen && SystemCursorController.canHideInBackground
+            let shouldHideHardwareArrow = !editing && !menuOpen && (settings.hideSystemCursor || wantsMirroredSystemCursor)
+            if shouldHideHardwareArrow != lastHideArrowState || (now - lastCursorHideCheck >= 0.25) {
+                lastHideArrowState = shouldHideHardwareArrow
                 lastCursorHideCheck = now
-                systemCursor.maintainHiddenState(shouldHide: shouldHideArrow)
+                systemCursor.maintainHiddenState(shouldHide: shouldHideHardwareArrow)
             }
 
             let pointer = NSEvent.mouseLocation
@@ -583,7 +612,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
                 drawCat: shouldDrawCat,
                 pointerScreenPos: pointer,
                 isHeld: stateMachine.isHoldingTarget,
-                dt: dt
+                dt: dt,
+                editing: editing,
+                showSystemCursorUnderCat: wantsMirroredSystemCursor && systemCursor.isHardwareCursorHidden
             )
         }
     }

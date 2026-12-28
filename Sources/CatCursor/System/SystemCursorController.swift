@@ -35,9 +35,20 @@ public final class SystemCursorController: @unchecked Sendable {
         return unsafeBitCast(sym, to: CursorVisibleFn.self)
     }()
 
+    public static var canHideInBackground: Bool {
+        isBackgroundCursorReady
+    }
+
     private let ipcQueue = DispatchQueue(label: "com.catcursor.cursor-ipc", qos: .utility)
     private let pendingState = OSAllocatedUnfairLock(initialState: (desiredHide: false, scheduled: false))
+    private let hardwareHiddenState = OSAllocatedUnfairLock(initialState: false)
     private var isHiddenOnQueue = false
+
+    /// Thread-safe snapshot of whether the native hardware cursor is currently hidden.
+    /// Used to gate the under-cat mirrored system cursor so double cursors never appear.
+    public var isHardwareCursorHidden: Bool {
+        hardwareHiddenState.withLock { $0 }
+    }
 
     public init() {
         // Ensure system cursor always returns on normal exit or termination signals
@@ -78,6 +89,7 @@ public final class SystemCursorController: @unchecked Sendable {
                 CGDisplayShowCursor(CGMainDisplayID())
                 self.isHiddenOnQueue = false
             }
+            self.hardwareHiddenState.withLock { $0 = false }
         }
     }
 
@@ -106,9 +118,13 @@ public final class SystemCursorController: @unchecked Sendable {
                 CGDisplayShowCursor(CGMainDisplayID())
                 isHiddenOnQueue = false
             }
+            hardwareHiddenState.withLock { $0 = false }
             return
         }
-        guard Self.isBackgroundCursorReady else { return }
+        guard Self.isBackgroundCursorReady else {
+            hardwareHiddenState.withLock { $0 = false }
+            return
+        }
 
         if !isHiddenOnQueue {
             if CGDisplayHideCursor(CGMainDisplayID()) == .success {
@@ -119,5 +135,13 @@ public final class SystemCursorController: @unchecked Sendable {
             CGDisplayShowCursor(CGMainDisplayID())
             CGDisplayHideCursor(CGMainDisplayID())
         }
+
+        let actuallyHidden: Bool
+        if let checkVisible = Self.cursorIsVisibleFn {
+            actuallyHidden = isHiddenOnQueue && (checkVisible() == 0)
+        } else {
+            actuallyHidden = isHiddenOnQueue
+        }
+        hardwareHiddenState.withLock { $0 = actuallyHidden }
     }
 }

@@ -1,11 +1,11 @@
 ---
 name: cat-cursor-customizer
-description: 将用户的真实猫咪照片或口头描述转化为 CatCursor 桌面鼠标光标的专属毛色方案（支持 macOS 与 Windows 热重载，零编译即时生效，并支持多轮可视化微调）。当用户发来猫咪照片、想把鼠标光标换成自家小猫、想给 CatCursor 自定义花色/异瞳/白手套/开脸/虎斑/三花/布偶/狸花加白，或想微调已生成的猫咪光标颜色时触发。
+description: 将用户的真实猫咪照片或口头描述转化为 NekoCursor 桌面鼠标光标的专属毛色、体型、脸型、毛长与性格方案（支持 macOS 与 Windows 热重载，零编译即时生效，并支持多轮可视化微调）。当用户发来猫咪照片、想把鼠标光标换成自家小猫、想调整胖瘦或长短毛、想给 NekoCursor 自定义花色/异瞳/白手套/开脸/虎斑/三花/布偶/狸花加白，或想微调已生成的猫咪光标颜色时触发。
 ---
 
-# CatCursor 专属猫咪光标定制 Skill
+# NekoCursor 专属猫咪光标定制 Skill
 
-本 Skill 是 **CatCursor（黑猫光标 / 桌面小猫鼠标）** 的配套 AI 个性化工具。用户在下载安装 `CatCursor.dmg`（macOS）或 `CatCursor.exe`（Windows）后，只需发一张自家猫咪的照片（或口头描述毛色与花纹），即可**零编译、热重载**把系统鼠标光标变成自家主子，并支持反复对话微调。
+本 Skill 是 **NekoCursor（黑猫光标 / 桌面小猫鼠标）** 的配套 AI 个性化工具。用户在下载安装 `NekoCursor.dmg`（macOS）或 `NekoCursor.exe`（Windows）后，只需发一张自家猫咪的照片（或口头描述毛色与花纹），即可**零编译、热重载**把系统鼠标光标变成自家主子，并支持反复对话微调。
 
 ## 什么时候触发
 - 用户上传猫咪照片并说「把鼠标换成我家猫」「照着我家猫调个色」「定制一个这个猫咪光标」。
@@ -50,8 +50,15 @@ description: 将用户的真实猫咪照片或口头描述转化为 CatCursor �
 8. **名字与 ID (`id`, `name`)**
    - 用用户给猫咪起的名字（如 `name: "煤球"`、`id: "meiqiu"`）；未命名则按花色起亲切简称（如 `"我家狸花"`）。
 
+9. **外形和性格（NekoCursor 1.3）**
+   - `proportion` 可选 `slim` 纤细、`classic` 经典、`round` 圆润。
+   - `faceShape` 可选 `natural` 随体型、`pointed` 尖脸、`round` 圆脸、`bun` 包子脸。
+   - `furLength` 可选 `short` 短毛或 `long` 长毛。
+   - `personality` 可选 `calm` 安静、`gentle` 温顺、`lively` 活泼。仅在用户描述性格或希望调整互动时设置。
+   - 微调时沿用当前猫的 id，只传有变化的字段。例如 `{"id":"meiqiu","proportion":"round","furLength":"long"}` 会保留现有毛色、白袜和花纹。脚本接受 `NEKOCURSOR_BINARY` 指定预览程序。
+
 ### 第 2 步：写入热重载配置并立刻生效
-调用本 Skill 自带的零依赖脚本写入配置文件（macOS 写入 `~/Library/Application Support/CatCursor/custom-coats.json`，Windows 写入 `%APPDATA%\CatCursor\custom-coats.json`），CatCursor 运行时会在 **1 秒内自动热重载生效**：
+调用本 Skill 自带的零依赖脚本写入配置文件（macOS 写入 `~/Library/Application Support/CatCursor/custom-coats.json`，Windows 写入 `%APPDATA%\CatCursor\custom-coats.json`），NekoCursor 运行时会自动读取更新：
 
 ```bash
 python3 "<SKILL_DIR>/scripts/apply_cat_coat.py" \
@@ -61,15 +68,15 @@ python3 "<SKILL_DIR>/scripts/apply_cat_coat.py" \
 
 或使用 `--json-file <path>` 传入临时 JSON 文件。脚本会自动：
 1. 校验并归一化全部字段（补齐缺省值，防止非法 Hex）；
-2. 以追加/覆盖同 `id` 方式写入 `custom-coats.json` 并将 `activeCustomId` 设为该猫咪；
-3. 自动定位已安装的 `CatCursor` 可执行文件并渲染 **6 动作预览图**（坐姿 / 走路 / 拍爪 / 睡觉 zZz / 伸懒腰 / 喵叫）输出到 `--preview-out`。
+2. 以新增或合并同 `id` 的方式写入 `custom-coats.json` 并将 `activeCustomId` 设为该猫咪；
+3. 自动定位已安装的 `NekoCursor` 可执行文件并渲染 **6 动作预览图**（坐姿 / 走路 / 拍爪 / 睡觉 zZz / 伸懒腰 / 喵叫）输出到 `--preview-out`。
 
 ### 第 3 步：视觉自检并呈现给用户
 - 如果 `--preview-out` 成功生成，**务必先用读图工具检查渲染出的 6 动作图**，对照用户原图核查：
   - 主毛色明暗和冷暖是否贴近照片？
   - 白围兜、白嘴套、开脸和白手套比例是否自然不突兀？
   - 眼睛颜色和瞳孔对比度是否清晰有神？
-- 将效果说明 + 预览图路径呈现给用户，并告知：**桌面上的小猫光标已自动热更新（也可在顶部菜单栏/托盘 `My custom cats` 中随时点选切换）**。
+- 将效果说明 + 预览图路径呈现给用户，说明配置已保存，运行中的客户端会自动读取，未观察到桌面变化时不要声称已验证。
 
 ### 第 4 步：多轮对话微调
 当用户提出局部修改（例如「白手套再高一点」「把左耳改成黑色」「眼睛再绿一点」）：

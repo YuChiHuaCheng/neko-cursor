@@ -12,6 +12,7 @@ public final class InputMonitor {
     public var onRightUp: (() -> Void)?
     public var onMiddleClick: (() -> Void)?
     public var onScroll: ((Double, Double, Bool, Bool) -> Void)?
+    public var onTyping: (() -> Void)?
     public var onTogglePauseHotkey: (() -> Void)?
 
     private var globalMouseMonitor: Any?
@@ -58,6 +59,8 @@ public final class InputMonitor {
         globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if Self.isPauseHotkey(event) {
                 self?.onTogglePauseHotkey?()
+            } else if event.modifierFlags.intersection([.command, .control]).isEmpty {
+                self?.onTyping?()
             }
         }
 

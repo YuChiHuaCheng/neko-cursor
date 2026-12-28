@@ -66,6 +66,17 @@ def sanitize_profile(raw: dict) -> dict:
         "patches": None,
     }
 
+    for key, allowed in {
+        "proportion": ("slim", "classic", "round"),
+        "faceShape": ("natural", "pointed", "round", "bun"),
+        "furLength": ("short", "long"),
+        "personality": ("calm", "gentle", "lively"),
+    }.items():
+        if key in raw and raw[key] is not None:
+            if raw[key] not in allowed:
+                raise ValueError(f"{key} must be one of {allowed}")
+            profile[key] = raw[key]
+
     wm = raw.get("whiteMarkings")
     if isinstance(wm, dict):
         profile["whiteMarkings"] = {
@@ -106,13 +117,12 @@ def sanitize_profile(raw: dict) -> dict:
 def load_doc(path: Path) -> dict:
     if not path.exists():
         return {"activeCustomId": None, "profiles": []}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and isinstance(data.get("profiles"), list):
-            return data
-    except Exception:
-        pass
-    return {"activeCustomId": None, "profiles": []}
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    if isinstance(data, dict) and isinstance(data.get("profiles"), list):
+        return data
+    if isinstance(data, dict) and data.get("id") and data.get("furHex"):
+        return {"activeCustomId": data["id"], "profiles": [data]}
+    raise ValueError(f"Unrecognized coat file, left unchanged: {path}")
 
 
 def save_doc(path: Path, doc: dict) -> None:
@@ -124,15 +134,21 @@ def save_doc(path: Path, doc: dict) -> None:
 
 def find_catcursor_binary() -> Path | None:
     repo_root = Path(__file__).resolve().parents[3]
-    candidates = []
+    override = os.environ.get("NEKOCURSOR_BINARY")
+    candidates = [Path(override).expanduser()] if override else []
     if platform.system() == "Windows":
         candidates.extend([
+            repo_root / "windows" / "bin" / "NekoCursor-v1.3.0-Windows-x64.exe",
+            Path.home() / "Downloads" / "NekoCursor-v1.3.0" / "NekoCursor-v1.3.0-Windows-x64.exe",
             repo_root / "CatCursor-v1.0.0-Windows-x64.exe",
             repo_root / "windows" / "bin" / "CatCursor.exe",
             Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "CatCursor" / "CatCursor.exe",
         ])
     else:
         candidates.extend([
+            Path("/Applications/NekoCursor.app/Contents/MacOS/CatCursor"),
+            Path.home() / "Applications" / "NekoCursor.app" / "Contents/MacOS" / "CatCursor",
+            repo_root / "build" / "NekoCursor.app" / "Contents/MacOS" / "CatCursor",
             Path("/Applications/CatCursor.app/Contents/MacOS/CatCursor"),
             Path.home() / "Applications" / "CatCursor.app" / "Contents/MacOS/CatCursor",
             repo_root / "build" / "CatCursor.app" / "Contents/MacOS/CatCursor",
@@ -144,7 +160,7 @@ def find_catcursor_binary() -> Path | None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Apply or manage CatCursor custom cat coats.")
+    parser = argparse.ArgumentParser(description="Apply or manage NekoCursor custom cat coats.")
     parser.add_argument("--list", action="store_true", help="List saved custom coats")
     parser.add_argument("--activate", metavar="ID", help="Activate an existing custom coat by ID")
     parser.add_argument("--delete", metavar="ID", help="Delete a custom coat by ID")
@@ -155,6 +171,11 @@ def main() -> int:
 
     cfg_path = get_config_path()
     doc = load_doc(cfg_path)
+    # Read old profiles without exposing retired controls or losing their markings.
+    for existing in doc["profiles"]:
+        existing.pop("legLength", None)
+        if existing.get("proportion") in ("plump", "mochi"):
+            existing["proportion"] = "round"
 
     if args.list:
         print(json.dumps({"configPath": str(cfg_path), **doc}, ensure_ascii=False, indent=2))
@@ -188,7 +209,17 @@ def main() -> int:
         parser.print_help()
         return 1
 
-    profile = sanitize_profile(raw_payload)
+    if "legLength" in raw_payload:
+        raise ValueError("legLength is no longer supported")
+
+    # Keep existing markings when the user requests only a shape change.
+    pid = sanitize_profile(raw_payload)["id"]
+    merged = next((dict(p) for p in doc["profiles"] if p.get("id") == pid), {})
+    for key, value in raw_payload.items():
+        if key in ("patches", "whiteMarkings") and isinstance(value, dict):
+            value = {**(merged.get(key) or {}), **value}
+        merged[key] = value
+    profile = sanitize_profile(merged)
     profiles = [p for p in doc["profiles"] if p.get("id") != profile["id"]]
     profiles.append(profile)
     doc["profiles"] = profiles
@@ -199,7 +230,7 @@ def main() -> int:
     if args.preview_out:
         bin_path = find_catcursor_binary()
         if bin_path is None:
-            print("Warning: CatCursor app binary not found; skipped preview PNG generation.", file=sys.stderr)
+            print("Warning: NekoCursor app binary not found; skipped preview PNG generation.", file=sys.stderr)
         else:
             out_path = Path(args.preview_out).expanduser().resolve()
             out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -213,4 +244,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except (ValueError, TypeError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        raise SystemExit(1)

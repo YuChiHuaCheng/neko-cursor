@@ -8,7 +8,7 @@ if (-not (Test-Path $Csc)) {
   throw "Could not find .NET Framework 4.8 C# compiler at $Csc"
 }
 
-$OutExe = Join-Path $OutDir "CatCursor-v1.0.0-Windows-x64.exe"
+$OutExe = Join-Path $OutDir "NekoCursor-v1.3.0-Windows-x64.exe"
 & $Csc /nologo /optimize+ /target:winexe /platform:x64 `
   /r:System.dll `
   /r:System.Drawing.dll `

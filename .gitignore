@@ -2,6 +2,7 @@
 .build/
 build/
 *.dmg
+dist/*.dmg.sha256
 *.exe
 SHA256SUMS.txt
 windows/bin/

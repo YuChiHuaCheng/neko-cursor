@@ -1,37 +1,37 @@
 <div align="center">
 
-# Cat Cursor for macOS
+# NekoCursor for macOS
 
 **纯 Swift 零依赖打造的 macOS 原生桌面猫咪光标伴侣**
 
 *Native macOS desktop companion & real-time 3D procedural cat cursor — written in pure Swift with zero third-party dependencies.*
 
 <p>
-  <a href="README.md">English</a>
+  <a href="README.md">跨平台使用指南</a>
   &nbsp;&middot;&nbsp;
   <a href="README_CN.md"><strong>简体中文</strong></a>
 </p>
 
 <p>
-  <a href="https://github.com/wxwxOk/cat-cursor/releases/latest">
-    <img src="https://img.shields.io/github/v/release/wxwxOk/cat-cursor?style=flat-square&color=E9B53A&label=Release" alt="最新版本" />
+  <a href="https://github.com/YuChiHuaCheng/neko-cursor/releases/latest">
+    <img src="https://img.shields.io/github/v/release/YuChiHuaCheng/neko-cursor?style=flat-square&color=E9B53A&label=Release" alt="最新版本" />
   </a>
-  <img src="https://img.shields.io/badge/macOS-14%2B%20(Universal)-050505?style=flat-square&logo=apple&logoColor=E9B53A" alt="macOS 14+ 通用版" />
+  <img src="https://img.shields.io/badge/macOS-13%2B%20(Universal)-050505?style=flat-square&logo=apple&logoColor=E9B53A" alt="macOS 13+ 通用版" />
   <img src="https://img.shields.io/badge/Swift-6.0-050505?style=flat-square&logo=swift&logoColor=E9B53A" alt="Swift 6" />
   <img src="https://img.shields.io/badge/第三方依赖-0-050505?style=flat-square" alt="零依赖" />
-  <img src="https://img.shields.io/badge/程序化动画-17%20段-050505?style=flat-square" alt="17 段动画" />
-  <img src="https://img.shields.io/badge/License-MIT-050505?style=flat-square" alt="MIT License" />
+  <img src="https://img.shields.io/badge/程序化动画-22%20段-050505?style=flat-square" alt="22 段动画" />
+  <img src="https://img.shields.io/badge/License-Proprietary-050505?style=flat-square" alt="Proprietary" />
 </p>
 
 <br />
 
-<img src="docs/media/hero-demo.gif" alt="Cat Cursor for macOS 桌面交互实机演示" width="880" />
+<img src="docs/media/hero-demo.gif" alt="NekoCursor for macOS 桌面交互实机演示" width="880" />
 
 <br />
 
 <p>
-  <a href="https://github.com/wxwxOk/cat-cursor/releases/latest">
-    <img src="https://img.shields.io/badge/DOWNLOAD-macOS%20通用安装包%20(.dmg%20%2F%20.zip)-E9B53A?style=for-the-badge&logo=apple&logoColor=050505" alt="下载 Cat Cursor macOS 安装包" />
+  <a href="https://github.com/YuChiHuaCheng/neko-cursor/releases/latest">
+    <img src="https://img.shields.io/badge/DOWNLOAD-Releases-E9B53A?style=for-the-badge&logo=apple&logoColor=050505" alt="查看已发布版本" />
   </a>
 </p>
 
@@ -42,10 +42,10 @@
 ## 核心特性
 
 - **实时 3D 解析 IK 骨架与 SDF 贴纸渲染**：并非静态贴图帧，而是每帧由 3D 关节骨架、四肢 2-Bone IK、12 节柔性尾巴与 9 部件有向距离场（SDF）融球实时求值，经 Marching Squares 提取矢量轮廓，呈现 Retina 级高清白色贴纸描边。
-- **17 段程序化猫咪动画**：完整涵盖 `Idle`、`Walk`、`Run`、`Sit`、`Loading`、`Lie down`、`Sleep`、`Wake up`、`Left paw`、`Right paw`、`Both paws`、`Drag`、`Spin and fall`、`Purr and turn`、`Stretch`、`Meow` 与 `Roll`。
+- **22 段程序化猫咪动画**：包括新增的洗脸、舔爪、急刹车、探头，以及农民揣、`Idle`、`Walk`、`Run`、`Sit`、`Loading`、`Lie down`、`Sleep`、`Wake up`、`Left paw`、`Right paw`、`Both paws`、`Drag`、`Spin and fall`、`Purr and turn`、`Stretch`、`Meow` 与 `Roll`。
 - **细腻的桌面物理交互引擎**：跨多屏 / Spaces / 全屏应用流畅追逐（含 Walk/Run 滞回切换与转弯侧倾）、远距离点击疾跑扑拍、逗猫棒式定身转头追踪 + 突袭猛扑、三段式滚轮 3D 翻滚惯性、系统音量联动 `MEOW!`、静止自动绕行回归经典 `-45°` 栖息位，以及带防误触死区的闲置入睡循环。
 - **5 套毛色与分毛色变调原声**：内置 `Black`、`Orange`、`Tuxedo`、`Snow`、`Tabby` 五款毛色，搭配 `AVAudioEngine` 播放 14 个原生猫声 MP3 资源并按毛色自动调节音高。
-- **原生菜单栏控制 & 机制检视器**：常驻 macOS 菜单栏（全局快捷键 `⌘⌥P` 随时暂停/恢复），并内置三标签 **Mechanism & Sprites** 窗口，集成了物理毛线球沙盒、17 段精灵表浏览器与 360° 骨骼可视化转盘。
+- **原生菜单栏控制 & 机制检视器**：常驻 macOS 菜单栏（全局快捷键 `⌘⌥P` 随时暂停/恢复），并内置三标签 **Mechanism & Sprites** 窗口，集成了物理毛线球沙盒、22 段精灵表浏览器与 360° 骨骼可视化转盘。
 
 ---
 
@@ -69,7 +69,7 @@
 
 ---
 
-## 五款毛色与个性化外观
+## 毛色与个性化外观
 
 <div align="center">
   <img src="docs/media/coats-showcase.gif" alt="五款猫咪毛色展示：Black、Orange、Tuxedo、Snow、Tabby" width="840" />
@@ -99,10 +99,10 @@
 
 ---
 
-## 全部 17 段程序化动画一览
+## 经典动画一览
 
 <div align="center">
-  <img src="docs/media/all-clips-gallery.gif" alt="全部 17 段程序化猫咪动画实时同屏展示" width="840" />
+  <img src="docs/media/all-clips-gallery.gif" alt="经典动作同屏展示" width="840" />
 </div>
 
 ---
@@ -117,26 +117,17 @@
 
 - **菜单栏控制面板**：一键暂停/恢复（`⌘⌥P`）、切换毛色、调节大小（`60%–160%`）、选择 `On cursor` / `Companion` 与目标点样式（`Off` / `Dot` / `Laser`）、调节音量与单项反应开关，并可直接点击触发 `Meow`、`Purr`、`Spin`、`Stretch`、`Roll`、`Sleep` 演示动作。
 - **Mechanism & Sprites 检视器**（原生三标签窗口）：
-  - **Mechanism**：支持鼠标拖拽 360° 自由旋转的观察转盘、8 方向罗盘、17 段动画切换、逐帧时间轴拖拽、`0.25x` / `0.5x` / `1x` 变速播放，以及五色 `Show bones` 3D 骨骼叠加层。
-  - **Sprite sheet**：17 段动画总览网格与逐帧展开视图，点击任意帧可直接跳转至 Mechanism 精调查看。
+  - **Mechanism**：支持鼠标拖拽 360° 自由旋转的观察转盘、8 方向罗盘、22 段动画切换、逐帧时间轴拖拽、`0.25x` / `0.5x` / `1x` 变速播放，以及五色 `Show bones` 3D 骨骼叠加层。
+  - **Sprite sheet**：22 段动画总览网格与逐帧展开视图，点击任意帧可直接跳转至 Mechanism 精调查看。
   - **Playground**：自动隐藏系统箭头的内置互动沙盒，配备可拨动的物理毛线球与左侧垂直音量条，方便随时测试各类反应。
 
 ---
 
 ## 下载安装与源码构建
 
-### 直接下载安装包（推荐）
+### v1.3.0 下载安装
 
-前往 [GitHub Releases](https://github.com/wxwxOk/cat-cursor/releases/latest) 下载最新的 macOS 通用版（同时原生支持 Apple Silicon 与 Intel，要求 macOS 14+）：
-
-1. 下载 **`CatCursor-v1.0.0-macos-universal.dmg`**（或 `.zip` 压缩包）。
-2. 打开 DMG 并将 **`CatCursor.app`** 拖入 **`Applications`** 应用程序目录。
-3. 由于安装包采用本地自签名（未使用付费 Apple Developer 证书公证），如首次打开遇到系统“已损坏 / 无法验证开发者”提示，在终端执行一次以下命令解除隔离标记即可：
-
-```bash
-xattr -dr com.apple.quarantine /Applications/CatCursor.app
-open /Applications/CatCursor.app
-```
+前往 [GitHub Releases](https://github.com/YuChiHuaCheng/neko-cursor/releases/latest) 下载 `NekoCursor-v1.3.0-macOS-universal.dmg`（或运行 `install-mac.sh` 一键安装），先退出旧版后将 `NekoCursor.app` 拖入「应用程序」。本地签名未经 Apple 公证；可在「毛色与体型」选择三档体型、脸型、毛长及性格。详见[双端使用说明](README.md)。
 
 ### 从源码构建
 
@@ -144,20 +135,20 @@ open /Applications/CatCursor.app
 
 ```bash
 # 克隆仓库
-git clone https://github.com/wxwxOk/cat-cursor.git
-cd cat-cursor
+git clone https://github.com/YuChiHuaCheng/neko-cursor.git
+cd neko-cursor
 
-# 运行单元测试（16 项测试，覆盖全部 17 段动画、状态机、IK 与离屏渲染）
+# 运行单元测试（26 项测试，覆盖全部 22 段动画、状态机、IK 与离屏渲染）
 swift test
 
-# 编译 Release 版本、生成矢量 AppIcon.icns、打包音频资源并自签名输出 build/CatCursor.app
+# 编译 Release 版本、生成矢量 AppIcon.icns、打包音频资源并自签名输出 build/NekoCursor.app
 ./scripts/build-app.sh
 
 # 或编译 Apple Silicon + Intel 通用二进制版本
 ./scripts/build-app.sh --universal
 
 # 启动菜单栏应用
-open build/CatCursor.app
+open build/NekoCursor.app
 ```
 
 ### 命令行校验与导出工具
@@ -169,7 +160,7 @@ open build/CatCursor.app
 # 导出 1024x1024 矢量贴纸应用图标 PNG
 .build/release/CatCursor --export-icon icon.png 1024
 
-# 生成 4x5 视觉 QA 检视图（覆盖多毛色、FX 特效与骨骼模式）
+# 生成 4x6 视觉 QA 检视图（覆盖多毛色、FX 特效与骨骼模式）
 .build/release/CatCursor --render-qa-sheet qa-sheet.png
 ```
 
@@ -186,14 +177,14 @@ open build/CatCursor.app
 ## 项目结构
 
 ```text
-cat-cursor/
+neko-cursor/
 ├── Package.swift
 ├── scripts/
 │   └── build-app.sh                         # Release 编译 + .app 打包 + 图标生成 + 签名脚本
 ├── Sources/
 │   ├── CatCursorCore/                       # 纯 Swift 核心动画与渲染库
 │   │   ├── App/AppSettings.swift            # UserDefaults 持久化设置
-│   │   ├── Core/CatTypes.swift              # 17 段动画枚举、5 毛色、Vec3、FX 通道与音效事件
+│   │   ├── Core/CatTypes.swift              # 22 段动画枚举、6 毛色、Vec3、FX 通道与音效事件
 │   │   ├── Core/CatSkeleton.swift           # 解析 3D 骨骼、2-Bone IK 与 22° 相机投影
 │   │   ├── Core/CatAnimations.swift         # 关键帧姿态求值与 3D 滚球合成
 │   │   ├── Core/CatStateMachine.swift       # 实时行为状态机与手势/晃动分析器
@@ -219,4 +210,4 @@ cat-cursor/
 
 项目灵感来源于极具巧思的网页作品 **Cat cursor**（`cat-cursor-xi.vercel.app`），本项目使用纯 Swift 从零重构为原生 macOS 桌面应用。
 
-基于 [MIT License](LICENSE) 开源发布。
+本项目的许可条款见 [LICENSE](LICENSE)，上游 [wxwxOk/cat-cursor](https://github.com/wxwxOk/cat-cursor) 使用 MIT 许可。

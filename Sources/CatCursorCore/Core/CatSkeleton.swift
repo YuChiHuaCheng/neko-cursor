@@ -437,7 +437,7 @@ public enum CatRigSpec {
     public static let earTipZ: Double = -2.5
     public static let earH: Double = 25.0
 
-    /// Dimension profile for a given body proportion preset (`classic` vs `round`).
+    /// Dimension profile for a body proportion preset.
     public struct ProportionMetrics: Sendable {
         public let skull: (Double, Double, Double)
         public let earTipX: Double
@@ -468,6 +468,14 @@ public enum CatRigSpec {
                     tailR0: 4.5, tailR1: 1.7,
                     eyeR: 5.6, eyeAz: 0.485, eyeEl: 0.12,
                     verticalCompact: 1.0, spineCompact: 1.0, headDrop: 0.0
+                )
+            case .slim:
+                return ProportionMetrics(
+                    skull: (24, 19, 20),
+                    earTipX: 15, earTipY: 41, earH: 25, earTipRadius: 1, earMelt: 2,
+                    bodyScale: 0.86, neckScale: 0.9, legScale: 0.88, pawScale: 0.93,
+                    tailR0: 4, tailR1: 1.6, eyeR: 5.4, eyeAz: 0.46, eyeEl: 0.09,
+                    verticalCompact: 1.04, spineCompact: 1.04, headDrop: 0
                 )
             case .round:
                 // Chubby Q-kitten proportions: rounder bun head, shorter round-tipped plush ears,
@@ -753,16 +761,16 @@ public enum CatRigSolver {
     }
 
     /// Solves the complete articulated 3D skeleton for `pose` (`fA` in `rig.js`), with optional chubby proportion compacting.
-    public static func solve(_ rawPose: CatPose, proportion: CatProportion = .classic) -> SolvedCatRig {
+    public static func solve(_ rawPose: CatPose, proportion: CatProportion = .classic, face: CatFace = .natural) -> SolvedCatRig {
         var pose = rawPose
         let m = CatRigSpec.ProportionMetrics.metrics(for: proportion)
-        if proportion == .round {
+        if proportion != .classic {
             pose.pelvis.y = pose.root.y + (pose.pelvis.y - pose.root.y) * m.verticalCompact
             pose.chest.y  = pose.root.y + (pose.chest.y  - pose.root.y) * m.verticalCompact
             pose.head.y   = pose.root.y + max(13.5, (pose.head.y - pose.root.y) * m.verticalCompact - m.headDrop * smooth(18.0, 38.0, pose.head.y - pose.root.y))
             pose.pelvis.z *= m.spineCompact
             pose.chest.z  *= m.spineCompact
-            pose.head.z   *= 0.94
+            pose.head.z *= proportion == .slim ? 1 : 0.94
         }
         var frame = CatRootFrame(root: pose.root)
         let fPelvis = Vec3(pose.pelvis.x, pose.pelvis.y, pose.pelvis.z)
@@ -809,11 +817,19 @@ public enum CatRigSolver {
         }
 
         let uHead = CatRigSpec.headScale
-        let axisX = frame.vec(headRot(uHead, 0, 0))
-        let axisY = frame.vec(headRot(0, uHead, 0))
-        let axisZ = frame.vec(headRot(0, 0, uHead))
+        // Apply the same local basis to the skull, ears, markings and eye projections.
+        let faceRadii: (Double, Double, Double)
+        switch face {
+        case .natural: faceRadii = m.skull
+        case .pointed: faceRadii = (24.5, 22.5, 23)
+        case .round: faceRadii = (30, 25, 24)
+        case .bun: faceRadii = (35, 23, 25)
+        }
+        let axisX = frame.vec(headRot(uHead * faceRadii.0 / m.skull.0, 0, 0))
+        let axisY = frame.vec(headRot(0, uHead * faceRadii.1 / m.skull.1, 0))
+        let axisZ = frame.vec(headRot(0, 0, uHead * faceRadii.2 / m.skull.2))
         var headPos = frame.pt(fChest.lerped(to: Vec3(h.x, h.y, h.z), t: CatRigSpec.headPull))
-        let sk = CatRigSpec.skull
+        let sk = m.skull
         let skullHalfHeight = hypot(hypot(axisX.y * sk.0, axisY.y * sk.1), axisZ.y * sk.2)
         headPos.y += max(0.0, skullHalfHeight - (headPos.y - pose.root.y))
 
@@ -969,8 +985,8 @@ public enum CatRigSolver {
         let neckW = neckCtlW.lerped(to: headPos, t: 0.45)
 
         func solveEar(side: Double, ear: CatPose.Ear) -> SolvedEar {
-            let tipS = earSlice(side: side, ear: ear, depth: 0)
-            let baseS = earSlice(side: side, ear: ear, depth: CatRigSpec.earH)
+            let tipS = earSlice(side: side, ear: ear, depth: 0, proportion: proportion)
+            let baseS = earSlice(side: side, ear: ear, depth: m.earH, proportion: proportion)
             return SolvedEar(
                 base: hp(baseS.x, baseS.y, baseS.z),
                 tip: hp(tipS.x, tipS.y, tipS.z)

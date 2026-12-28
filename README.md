@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="assets/app-icon.png" alt="CatCursor App Icon" width="128" />
+  <img src="assets/app-icon.png" alt="NekoCursor App Icon" width="128" />
 </p>
 
-<h1 align="center">CatCursor · 会跑会拍的 3D 小猫鼠标光标（含 AI 定制自家主子 Skill）</h1>
+<h1 align="center">NekoCursor · 让自家猫跟着鼠标跑</h1>
 
 <p align="center">
-  <strong>把你的 macOS / Windows 鼠标指针变成一只活生生的 3D 贴纸小猫</strong><br/>
-  支持隐藏系统箭头真正替换光标 · 17 套程序化动画 + 14 段真实猫叫 · 配套 AI Skill 发一张自家猫照片即可零编译热重载定制专属鼠标
+  <strong>在 macOS 和 Windows 上养一只会跟着鼠标跑的贴纸小猫</strong><br/>
+  用配套 AI 技能按照片定制花色，在菜单里调整胖瘦、脸型和毛长
 </p>
 
 <p align="center">
@@ -14,25 +14,32 @@
   <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20(.exe)-050505?style=flat-square&logo=windows&logoColor=E9B53A" />
   <img alt="AI Customizer Skill" src="https://img.shields.io/badge/AI%20Skill-发照片定制自家猫-E9B53A?style=flat-square" />
   <img alt="License: Proprietary" src="https://img.shields.io/badge/License-All%20Rights%20Reserved-555555?style=flat-square" />
-  <a href="https://github.com/YuChiHuaCheng/neko-cursor/releases/latest"><img alt="Download DMG & EXE" src="https://img.shields.io/badge/Download-v1.0.0%20DMG%20%2F%20EXE-58A6FF?style=flat-square" /></a>
+  <a href="https://github.com/YuChiHuaCheng/neko-cursor/releases/latest"><img alt="Download DMG & EXE" src="https://img.shields.io/badge/Download-v1.3.0%20DMG%20%2F%20EXE-58A6FF?style=flat-square" /></a>
   <a href="#sponsor"><img alt="请作者喝杯咖啡" src="https://img.shields.io/badge/%E8%AF%B7%E4%BD%9C%E8%80%85%E5%96%9D%E6%9D%AF%E5%92%96%E5%95%A1-Sponsor-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=FFDD00&labelColor=222222" /></a>
 </p>
 
 ---
 
+## v1.3.0 更新亮点
+
+1. 打开菜单栏的「毛色与体型」或 Windows 托盘，选择纤细、经典或圆润。脸型和毛长可单独调整。
+2. 想让它多动一点就选「活泼」。闲下来会舔爪、洗脸，快速移动后停下会急刹，靠近屏幕边缘会探头。「安静」关闭这四种自动动作。Mac 可在「互动彩蛋」里随时试播，Windows 用「试试动作」。
+3. Mac 的「尺寸与指针」和 Windows 托盘都有编辑避让开关。识别到文字或调整窗口指针时，小猫会移开、变淡并隐藏毛线球。Mac 也会响应输入事件，具体取决于系统权限。
+4. 发给 AI 助手一句「保留花纹，改成圆润、包子脸、长毛」即可更新原有猫咪。照片和对话由配套技能处理，客户端读取本地配置。旧版配置目录继续沿用。
+
 ## 效果预览
 
-### 1. 17 套鲜活光标动作 & 原生控制界面
+### 1. macOS 动作预览与控制界面
 
 <p align="center">
-  <img src="assets/preview-qa-sheet.png" alt="CatCursor 全套 3D 贴纸小猫动作图鉴" width="760" />
+  <img src="assets/preview-qa-sheet.png" alt="NekoCursor 全套 3D 贴纸小猫动作图鉴" width="760" />
 </p>
 <p align="center">
   <sub>9 部件 3D 骨骼 SDF 融合 + 白色贴纸描边 + 实时地面软阴影：走路/疾跑追光标、左/右/双爪拍击冲击线、滚轮 3D 翻滚、呼噜冒爱心、猛晃晕星、调音量 MEOW!、打盹 zZz 与醒来伸大懒腰</sub>
 </p>
 
 <p align="center">
-  <img src="docs/media/app-ui.png" alt="CatCursor 菜单栏弹窗与 3D 骨骼动作检视窗" width="820" />
+  <img src="docs/media/app-ui.png" alt="NekoCursor 菜单栏弹窗与 3D 骨骼动作检视窗" width="820" />
 </p>
 <p align="center">
   <sub>macOS 原生菜单栏控制中心（一键隐藏系统箭头 / 切毛色 / 调大小 / 触发动作）与 3 标签页交互检视窗</sub>
@@ -56,7 +63,7 @@
 | 能力 | 说明 |
 |---|---|
 | **真正替换系统鼠标样式** | macOS 端支持 **`System arrow: Hide / Keep`** 一键隐藏系统箭头，让小猫 + 零延迟精准黑圆点/激光点直接成为你的鼠标指针；暂停（`⌘⌥P`）、打开菜单或退出时 100% 自动恢复原指针。 |
-| **17 套实时交互反应 + 14 段原声猫叫** | 移动追逐（漫步/疾跑 + 转弯压弯）、左/右/中键拍击光标（爆出漫画冲击线）、按住拖拽、滚轮 3D 团身翻滚、轻晃呼噜冒爱心、狂晃晕头冒金星、调系统音量张嘴 `MEOW!`、闲置自动打盹冒 `zZz`、唤醒大伸懒腰。 |
+| **macOS 22 套动作 + 14 段原声猫叫** | 移动追逐（漫步/疾跑 + 转弯压弯）、左/右/中键拍击光标（爆出漫画冲击线）、按住拖拽、滚轮 3D 团身翻滚、轻晃呼噜冒爱心、狂晃晕头冒金星、调系统音量张嘴 `MEOW!`、闲置自动打盹冒 `zZz`、唤醒大伸懒腰。 |
 | **6 种内置高颜值毛色** | 开箱内置 **Black（金眼小黑猫）**、**狸花加白**、**Orange（大橘）**、**Tuxedo（奶牛）**、**Snow（蓝眼小白）**、**Tabby（银渐层）** 六款毛色，且自动匹配不同毛色的猫叫音调。 |
 | **零编译热重载自定义毛色引擎** | macOS 与 Windows 共用同一套 `custom-coats.json` 配置协议，支持自定义主毛色、虎斑条纹、白肚皮/白围兜/白嘴套/倒 V 开脸/白手套高度、三花/布偶/奶牛斑块、左右耳配色、尾尖色、**异瞳（鸳鸯眼）**与叫声音调；保存后 **1 秒内桌面自动热更新**，无需重启或编译。 |
 | **配套 AI 定制 Skill（发图就能改）** | 仓库内置 `skills/cat-cursor-customizer`，支持 Antigravity / Claude Code / Codex / Cursor 等 AI 助手：发一张你家猫咪的照片，AI 自动取色建模、写入热重载配置、渲染 6 动作预览图并支持多轮对话微调。 |
@@ -64,11 +71,11 @@
 
 ---
 
-## 下载与安装
+## 下载与安装（v1.3.0）
 
-前往 **[GitHub Releases 最新版本](https://github.com/YuChiHuaCheng/neko-cursor/releases/latest)** 下载对应安装包：
+前往 **[GitHub Releases 最新版本（v1.3.0）](https://github.com/YuChiHuaCheng/neko-cursor/releases/latest)** 下载对应安装包（升级前请先退出旧客户端；两端使用不同的绘制引擎，动作外观会有细微差异）：
 
-### macOS（Apple Silicon · macOS 14+）
+### macOS（Apple Silicon & Intel · macOS 13+）
 
 #### 方式一：一键终端安装（推荐，打开不弹「无法验证」警告）
 打开「终端（Terminal）」粘贴执行一行命令，自动下载官方 Release、校验签名、安装到 `/Applications` 并直接启动：
@@ -84,21 +91,21 @@ brew install --cask --no-quarantine cat-cursor
 ```
 
 #### 方式三：浏览器直接下载 `.dmg` 手动安装
-1. 下载 **`CatCursor-v1.0.0-macOS-universal.dmg`**（同时兼容 Apple Silicon M 系列与 Intel Mac，macOS 13+），双击挂载后将 **`CatCursor.app`** 拖入右侧 **`Applications`** 文件夹并启动。
-2. 由于本项目为免费开源应用（使用本地签名而未购买 \$99/年 Apple 开发者公证），从浏览器下载首次双击时会弹出 **「Apple could not verify "CatCursor.app"」** 提示：
+1. 下载 **`NekoCursor-v1.3.0-macOS-universal.dmg`**（同时兼容 Apple Silicon M 系列与 Intel Mac，macOS 13+），双击挂载后将 **`NekoCursor.app`** 拖入右侧 **`Applications`** 文件夹并启动。
+2. 由于本地签名未经 Apple 公证，从浏览器下载首次双击时会弹出 **「Apple could not verify "NekoCursor.app"」** 提示：
    - 请先点击 **`Done`**（**不要点 `Move to Trash`**）；
    - 打开 **系统设置（System Settings） → 隐私与安全性（Privacy & Security）**，滑到底部找到拦截记录点击 **`仍要打开（Open Anyway）`** 即可永久放行；
    - 或在终端执行一次：
      ```bash
-     xattr -dr com.apple.quarantine /Applications/CatCursor.app && open /Applications/CatCursor.app
+     xattr -dr com.apple.quarantine /Applications/NekoCursor.app && open /Applications/NekoCursor.app
      ```
 
-> **全局点击感应提示**：如希望在浏览器、WPS 等其他软件内也实时响应全局点击与滚轮，可在菜单栏小猫弹窗底部点击黄色提示条授权一次「辅助功能（Accessibility）」。随时按 **`⌘⌥P`** 可一键暂停/恢复。
+> **全局点击感应提示**：如希望在浏览器、WPS 等其他软件内也实时响应全局点击与滚轮，可在「系统设置 → 隐私与安全性 → 辅助功能」中授权一次 `NekoCursor`。随时按 **`⌘⌥P`** 可一键暂停/恢复。
 
 ### Windows（Windows 10 / 11 x64）
-1. 下载 **`CatCursor-v1.0.0-Windows-x64.exe`**，无需安装与解压，直接双击运行即可。
+1. 下载 **`NekoCursor-v1.3.0-Windows-x64.exe`**，无需安装与解压，直接双击运行即可。
 2. 如 Windows SmartScreen 弹出提示，点击「更多信息 → 仍要运行」。
-3. 右键任务栏右下角托盘小猫图标，即可切换毛色（含所有自定义猫咪）、调整体型、开关精准圆点或打开自定义毛色目录。
+3. 右键任务栏右下角托盘小猫图标，即可切换毛色（含所有自定义猫咪）、调整体型/脸型/毛长/性格、开关编辑避让或打开自定义毛色目录。
 
 ---
 
@@ -116,7 +123,7 @@ bash install-skill.sh
 
 ### 怎么用？
 1. 打开你的 AI 助手（Antigravity / Claude Code / Codex / Cursor 等），**发一张你家猫咪的照片**并说：
-   > 「帮我把这张照片里的小猫咪变成我的 CatCursor 鼠标光标」
+   > 「帮我把这张照片里的小猫咪变成我的 NekoCursor 鼠标光标」
 2. AI 会自动识别你家猫的毛色、条纹、白手套/围兜/开脸、耳尾色块和瞳色（支持异瞳），写入热重载配置并生成 **6 动作对比预览图**，**桌面上的小猫光标 1 秒内就会变成你家主子**！
 3. 想要微调？直接继续聊天：
    - 「白手套再高一点，加一个白鼻梁开脸」

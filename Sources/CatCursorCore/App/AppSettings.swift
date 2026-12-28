@@ -7,10 +7,14 @@ public final class AppSettings: ObservableObject {
     private let defaults: UserDefaults
 
     private enum Keys {
+        static let lastCoatChange = "catcursor.lastCoatChange"
         static let isEnabled = "catcursor.isEnabled"
         static let coat = "catcursor.coat"
         static let activeCustomCoatID = "catcursor.activeCustomCoatID"
         static let proportion = "catcursor.proportion"
+        static let face = "catcursor.faceShape"
+        static let personality = "catcursor.personality"
+        static let avoidEditing = "catcursor.avoidEditing"
         static let furLength = "catcursor.furLength"
         static let sizeScale = "catcursor.sizeScale"
         static let followMode = "catcursor.followMode"
@@ -64,9 +68,19 @@ public final class AppSettings: ObservableObject {
         activeCustomCoat?.name ?? coat.displayName
     }
 
-    /// Overall silhouette proportion preset (`经典修长` vs `圆润团子`).
+    /// Overall silhouette proportion preset.
     @Published public var proportion: CatProportion {
         didSet { defaults.set(proportion.rawValue, forKey: Keys.proportion) }
+    }
+
+    @Published public var face: CatFace {
+        didSet { defaults.set(face.rawValue, forKey: Keys.face) }
+    }
+    @Published public var personality: CatPersonality {
+        didSet { defaults.set(personality.rawValue, forKey: Keys.personality) }
+    }
+    @Published public var avoidEditing: Bool {
+        didSet { defaults.set(avoidEditing, forKey: Keys.avoidEditing) }
     }
 
     /// Coat hair length preset (`短毛` vs `长毛`).
@@ -152,12 +166,15 @@ public final class AppSettings: ObservableObject {
         didSet { defaults.set(showQuickActionsSection, forKey: Keys.showQuickActionsSection) }
     }
 
-    public init(defaults: UserDefaults = .standard) {
+    public init(defaults: UserDefaults = .standard, customCoatsURL: URL? = nil) {
         self.defaults = defaults
         self.isEnabled = defaults.object(forKey: Keys.isEnabled) as? Bool ?? true
         self.coat = (defaults.string(forKey: Keys.coat).flatMap(CatCoat.init)) ?? .black
         self.activeCustomCoatID = defaults.string(forKey: Keys.activeCustomCoatID)
         self.proportion = (defaults.string(forKey: Keys.proportion).flatMap(CatProportion.init)) ?? .round
+        face = defaults.string(forKey: Keys.face).flatMap(CatFace.init) ?? .natural
+        personality = defaults.string(forKey: Keys.personality).flatMap(CatPersonality.init) ?? .gentle
+        avoidEditing = defaults.object(forKey: Keys.avoidEditing) as? Bool ?? true
         self.furLength = (defaults.string(forKey: Keys.furLength).flatMap(CatFurLength.init)) ?? .short
         let savedScale = defaults.object(forKey: Keys.sizeScale) as? Double ?? 1.0
         self.sizeScale = min(max(savedScale, 0.6), 1.6)
@@ -188,7 +205,9 @@ public final class AppSettings: ObservableObject {
         self.showAudioSection = defaults.object(forKey: Keys.showAudioSection) as? Bool ?? false
         self.showReminderSection = defaults.object(forKey: Keys.showReminderSection) as? Bool ?? false
         self.showQuickActionsSection = defaults.object(forKey: Keys.showQuickActionsSection) as? Bool ?? true
-        self.reloadCustomCoatsFromDisk(syncActiveFromFile: false)
+        // An offline edit should take effect once. A later manual menu selection wins on relaunch.
+        let changed = CustomCoatStore.modificationDate(from: customCoatsURL) != defaults.object(forKey: Keys.lastCoatChange) as? Date
+        self.reloadCustomCoatsFromDisk(syncActiveFromFile: changed, from: customCoatsURL)
     }
 
     public func setReminder(minutesFromNow minutes: Int) {
@@ -218,11 +237,12 @@ public final class AppSettings: ObservableObject {
         self.reminderDate = nil
     }
 
-    public func reloadCustomCoatsFromDisk(syncActiveFromFile: Bool) {
-        let doc = CustomCoatStore.loadDocument()
+    public func reloadCustomCoatsFromDisk(syncActiveFromFile: Bool, from url: URL? = nil) {
+        let doc = CustomCoatStore.loadDocument(from: url)
+        defaults.set(CustomCoatStore.modificationDate(from: url), forKey: Keys.lastCoatChange)
         self.customCoats = doc.profiles
         if syncActiveFromFile, let targetID = doc.activeCustomId, doc.profiles.contains(where: { $0.id == targetID }) {
-            self.activeCustomCoatID = targetID
+            selectCustomCoat(targetID)
         } else if let cur = self.activeCustomCoatID, !doc.profiles.contains(where: { $0.id == cur }) {
             self.activeCustomCoatID = nil
         }
@@ -236,10 +256,12 @@ public final class AppSettings: ObservableObject {
     public func selectCustomCoat(_ id: String) {
         if let profile = customCoats.first(where: { $0.id == id }) {
             activeCustomCoatID = id
+            if let value = profile.faceShape.flatMap(CatFace.init) { face = value }
+            if let value = profile.personality.flatMap(CatPersonality.init) { personality = value }
             if let fl = profile.furLength.flatMap(CatFurLength.init) {
                 furLength = fl
             }
-            if let pr = profile.proportion.flatMap(CatProportion.init) {
+            if let pr = profile.resolvedProportion {
                 proportion = pr
             }
         }

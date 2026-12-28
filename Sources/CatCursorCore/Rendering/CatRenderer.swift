@@ -452,10 +452,15 @@ private final class RigWorkspace {
         // 1. Torso & Neck (`FA`)
         var startIdx = count
         let slScale = min(max(pow(28.0 / max(rig.spineLen, 8.0), 0.25), 0.93), 1.13)
-        let rPelvis = mix(CatRigSpec.bodyPelvis.0, CatRigSpec.bodyPelvis.1, up) * slScale * m.bodyScale * bodyFluff
-        let rMid = mix(CatRigSpec.bodyMid.0, CatRigSpec.bodyMid.1, up) * slScale * m.bodyScale * bodyFluff
+        let rPelvis = (1 + 0.11 * proportion.softness * up) * mix(CatRigSpec.bodyPelvis.0, CatRigSpec.bodyPelvis.1, up) * slScale * m.bodyScale * bodyFluff
+        // Compress the belly on landing, spread it when sitting and tuck it into a ball in rolls.
+        let belly = 1 + proportion.softness * (0.12 * up + 0.55 * (1 - pose.root.squash) + 0.08 * abs(sin(pose.root.pitch)))
+        let rMid = belly * mix(CatRigSpec.bodyMid.0, CatRigSpec.bodyMid.1, up) * slScale * m.bodyScale * bodyFluff
+        // The neck ends inside the skull. Keep the ruff behind the face even on
+        // long-haired bodies with a small or independently scaled head.
+        let skullDepth = rig.headAxisZ.length * m.skull.2
         let rChest = mix(CatRigSpec.bodyChest.0, CatRigSpec.bodyChest.1, up) * slScale * m.bodyScale * bodyFluff
-        let rNeck = mix(CatRigSpec.bodyNeck.0, CatRigSpec.bodyNeck.1, up) * m.neckScale * (isLong ? 1.24 : 1.0)
+        let rNeck = min(0.78 * skullDepth, mix(CatRigSpec.bodyNeck.0, CatRigSpec.bodyNeck.1, up) * m.neckScale * (isLong ? 1.24 : 1.0))
         let uSteps = hi ? 10 : 5
         let dSteps = hi ? 8 : 3
 
@@ -1090,6 +1095,7 @@ public enum CatRenderer {
         public var coat: CatCoat
         public var customCoat: CustomCatProfile?
         public var proportion: CatProportion
+        public var face: CatFace
         public var furLength: CatFurLength
         public var showBones: Bool
         public var showShadow: Bool
@@ -1101,6 +1107,7 @@ public enum CatRenderer {
             coat: CatCoat = .black,
             customCoat: CustomCatProfile? = nil,
             proportion: CatProportion = .classic,
+            face: CatFace = .natural,
             furLength: CatFurLength = .short,
             showBones: Bool = false,
             showShadow: Bool = true,
@@ -1111,6 +1118,7 @@ public enum CatRenderer {
             self.coat = coat
             self.customCoat = customCoat
             self.proportion = proportion
+            self.face = face
             self.furLength = furLength
             self.showBones = showBones
             self.showShadow = showShadow
@@ -1180,6 +1188,13 @@ public enum CatRenderer {
 
         var pose = rawPose
         pose.root.yaw += yaw
+        // Secondary torso movement follows gait compression without moving foot targets.
+        let softness = options.proportion.softness
+        let compression = min(1, max(-1, (1 - pose.root.squash) * 20))
+        let stride = min(1, abs(pose.legFL.z - pose.legFR.z) / 18)
+        pose.pelvis.y -= softness * compression * 2.6 * stride
+        pose.chest.y -= softness * compression * 1.4 * stride
+        pose.tail.lift += softness * 0.16 * compression * stride
 
         let ws = RigWorkspace.current()
         let palette = ws.palette(for: options)
@@ -1214,7 +1229,7 @@ public enum CatRenderer {
         // Solve 3D skeleton IK & build initial low-res ellipsoids for ground shadow
         let proportion = options.proportion
         let furLength = options.furLength
-        let rig = CatRigSolver.solve(pose, proportion: proportion)
+        let rig = CatRigSolver.solve(pose, proportion: proportion, face: options.face)
         ws.buildEllipsoids(rig: rig, pose: pose, proportion: proportion, furLength: furLength, hi: false)
 
         // 1. Multi-layer projected 3D ellipsoid ground shadow (`Aq`)

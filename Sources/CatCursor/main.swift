@@ -105,7 +105,7 @@ private func exportAppIconPNG(to path: String, size: Int) {
 
 private func exportVisualQASheet(to path: String) {
     let cols = 4
-    let rows = 5
+    let rows = 6
     let cell = 240
     let width = cols * cell
     let height = rows * cell
@@ -157,7 +157,11 @@ private func exportVisualQASheet(to path: String) {
         (.clip(.idle, 0.15), perchYaw, .orange, false, false, true),
         (.clip(.meow, 0.40), perchYaw, .orange, false, false, false),
         (.clip(.sleep, 0.35), perchYaw, .orange, false, false, true),
-        (.clip(.drag, 0.25), perchYaw, .orange, false, false, true)
+        (.clip(.drag, 0.25), perchYaw, .orange, false, false, true),
+        (.clip(.lick, 0.38), perchYaw, .black, false, false, false),
+        (.clip(.wash, 0.50), perchYaw, .black, false, false, false),
+        (.clip(.brake, 0.32), perchYaw, .orange, false, false, false),
+        (.clip(.peek, 0.65), perchYaw, .orange, false, false, false)
     ]
 
     for (idx, s) in samples.enumerated() {
@@ -287,6 +291,9 @@ private func exportCustomCoatPreviewSheet(jsonPath: String, to outPath: String) 
             options: CatRenderer.RenderOptions(
                 coat: .black,
                 customCoat: profile,
+                proportion: profile.resolvedProportion ?? .round,
+                face: profile.faceShape.flatMap(CatFace.init) ?? .natural,
+                furLength: profile.furLength.flatMap(CatFurLength.init) ?? .short,
                 showBones: false,
                 showShadow: true,
                 showPlatform: false

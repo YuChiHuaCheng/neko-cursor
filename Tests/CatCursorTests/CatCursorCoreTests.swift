@@ -4,8 +4,8 @@ import CoreGraphics
 
 final class CatCursorCoreTests: XCTestCase {
 
-    func testAll17ClipsEvaluateCleanlyAcrossFullPhase() {
-        XCTAssertEqual(CatClip.allCases.count, 17)
+    func testAllClipsEvaluateCleanlyAcrossFullPhase() {
+        XCTAssertEqual(CatClip.allCases.count, 22)
         for clip in CatClip.allCases {
             for frame in 0..<clip.frameCount {
                 let t = Double(frame) / Double(max(1, clip.frameCount - 1))
@@ -148,7 +148,9 @@ final class CatCursorCoreTests: XCTestCase {
         XCTAssertGreaterThan(angleAfterUp, 0.8)
 
         smTrackpad.handleScroll(deltaX: 0, deltaY: -40.0, isPrecise: true, isMomentum: false)
-        XCTAssertLessThan(smTrackpad.rollAngle, 0.0)
+        // A direction reversal flips the heading while the cat keeps rolling forward.
+        XCTAssertEqual(abs(smTrackpad.targetYaw), Double.pi, accuracy: 1e-6)
+        XCTAssertEqual(smTrackpad.rollAngle - angleAfterUp, 40 * 0.054, accuracy: 1e-6)
 
         // After scrolling stops, settles upright and uncurls cleanly back out of roll
         for _ in 0..<180 {
@@ -240,16 +242,16 @@ final class CatCursorCoreTests: XCTestCase {
         var seen: Set<CatClip> = []
         var sawDrowsySit = false
 
-        // Simulate 7 seconds of stillness at canonical perch (lieDown is 2.1s)
-        for _ in 0..<(7 * 30) {
+        // Allow for grooming, 7.4 seconds of rest, then 1.5 seconds to lie down.
+        for _ in 0..<(13 * 30) {
             let snap = sm.tick(dt: 1.0 / 30.0)
             seen.insert(snap.clip)
-            if snap.clip == .sit && snap.pose.expression == .sleepy {
+            if snap.clip == .loaf && sm.isDrowsySitting && snap.pose.eyes.open <= 0.45 {
                 sawDrowsySit = true
             }
         }
         XCTAssertTrue(seen.contains(.sit))
-        XCTAssertTrue(sawDrowsySit, "Should enter flat-lidded drowsy sit right before lying down")
+        XCTAssertTrue(sawDrowsySit, "Should enter half-lidded drowsy loaf right before lying down")
         XCTAssertTrue(seen.contains(.lieDown))
         XCTAssertTrue(seen.contains(.sleep))
         XCTAssertEqual(sm.currentClip, .sleep)

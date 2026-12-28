@@ -17,6 +17,7 @@ public enum CatTheme {
 public struct CatMiniPreview: NSViewRepresentable {
     public var coat: CatCoat
     public var customCoat: CustomCatProfile?
+    public var face: CatFace = .natural
     public var proportion: CatProportion
     public var furLength: CatFurLength
     public var clip: CatClip
@@ -31,6 +32,7 @@ public struct CatMiniPreview: NSViewRepresentable {
         coat: CatCoat,
         customCoat: CustomCatProfile? = nil,
         proportion: CatProportion = .classic,
+        face: CatFace = .natural,
         furLength: CatFurLength = .short,
         clip: CatClip = .sit,
         progress: Double = 0.0,
@@ -42,6 +44,7 @@ public struct CatMiniPreview: NSViewRepresentable {
     ) {
         self.coat = coat
         self.customCoat = customCoat
+        self.face = face
         self.proportion = proportion
         self.furLength = furLength
         self.clip = clip
@@ -61,6 +64,7 @@ public struct CatMiniPreview: NSViewRepresentable {
         let changed =
             nsView.coat != coat ||
             nsView.customCoat != customCoat ||
+            nsView.face != face ||
             nsView.proportion != proportion ||
             nsView.furLength != furLength ||
             nsView.clip != clip ||
@@ -74,6 +78,7 @@ public struct CatMiniPreview: NSViewRepresentable {
         guard changed else { return }
         nsView.coat = coat
         nsView.customCoat = customCoat
+        nsView.face = face
         nsView.proportion = proportion
         nsView.furLength = furLength
         nsView.clip = clip
@@ -92,6 +97,7 @@ public final class CatStaticCanvasView: NSView {
         let coat: CatCoat
         let customCoat: CustomCatProfile?
         let proportion: CatProportion
+        let face: CatFace
         let furLength: CatFurLength
         let clip: CatClip
         let progressQ: Int
@@ -110,6 +116,7 @@ public final class CatStaticCanvasView: NSView {
 
     public var coat: CatCoat = .black
     public var customCoat: CustomCatProfile? = nil
+    public var face: CatFace = .natural
     public var proportion: CatProportion = .classic
     public var furLength: CatFurLength = .short
     public var clip: CatClip = .sit
@@ -135,7 +142,7 @@ public final class CatStaticCanvasView: NSView {
         RenderKey(
             coat: coat,
             customCoat: customCoat,
-            proportion: proportion,
+            proportion: proportion, face: face,
             furLength: furLength,
             clip: clip,
             progressQ: Int((progress * 1000.0).rounded()),
@@ -184,7 +191,7 @@ public final class CatStaticCanvasView: NSView {
                         options: CatRenderer.RenderOptions(
                             coat: coat,
                             customCoat: customCoat,
-                            proportion: proportion,
+                            proportion: proportion, face: face,
                             furLength: furLength,
                             showBones: showBones,
                             showShadow: true,
@@ -395,7 +402,11 @@ public struct MenuBarPopoverView: View {
         ("伸懒腰", "arrow.up.left.and.arrow.down.right", .stretch),
         ("打滚", "arrow.2.circlepath", .roll),
         ("农民揣", "pawprint.fill", .loaf),
-        ("睡觉", "moon.zzz.fill", .sleep)
+        ("睡觉", "moon.zzz.fill", .sleep),
+        ("洗脸", "drop.fill", .wash),
+        ("舔爪", "pawprint.fill", .lick),
+        ("急刹车", "stop.circle", .brake),
+        ("探头", "eye.fill", .peek)
     ]
 
     private var estimatedInitialHeight: CGFloat {
@@ -468,7 +479,7 @@ public struct MenuBarPopoverView: View {
             CatMiniPreview(
                 coat: settings.coat,
                 customCoat: settings.activeCustomCoat,
-                proportion: settings.proportion,
+                proportion: settings.proportion, face: settings.face,
                 furLength: settings.furLength,
                 clip: settings.isEnabled ? .idle : .sleep,
                 progress: 0.15,
@@ -480,7 +491,7 @@ public struct MenuBarPopoverView: View {
                 .overlay(Circle().stroke(CatTheme.line, lineWidth: 1))
 
             VStack(alignment: .leading, spacing: 1) {
-                Text("猫咪光标")
+                Text("NekoCursor 1.3")
                     .font(.system(size: 16, weight: .bold, design: .rounded))
                     .foregroundStyle(CatTheme.ink)
                 HStack(spacing: 5) {
@@ -569,7 +580,7 @@ public struct MenuBarPopoverView: View {
                         settings.selectBuiltInCoat(coat)
                     } label: {
                         VStack(spacing: 4) {
-                            CatMiniPreview(coat: coat, proportion: settings.proportion, furLength: settings.furLength, clip: .sit, progress: 0.0, yaw: -.pi / 4.0, ppuRatio: 0.50)
+                            CatMiniPreview(coat: coat, proportion: settings.proportion, face: settings.face, furLength: settings.furLength, clip: .sit, progress: 0.0, yaw: -.pi / 4.0, ppuRatio: 0.50)
                                 .frame(width: 42, height: 42)
                                 .background(selected ? CatTheme.paper : CatTheme.ground.opacity(0.75), in: Circle())
                                 .overlay(
@@ -615,7 +626,10 @@ public struct MenuBarPopoverView: View {
                                 settings.selectCustomCoat(custom.id)
                             } label: {
                                 VStack(spacing: 3) {
-                                    CatMiniPreview(coat: .black, customCoat: custom, proportion: settings.proportion, furLength: settings.furLength, clip: .sit, progress: 0.0, yaw: -.pi / 4.0, ppuRatio: 0.50)
+                                    CatMiniPreview(coat: .black, customCoat: custom,
+                                        proportion: custom.resolvedProportion ?? settings.proportion,
+                                        face: custom.faceShape.flatMap(CatFace.init) ?? settings.face,
+                                        furLength: custom.furLength.flatMap(CatFurLength.init) ?? settings.furLength, clip: .sit, progress: 0.0, yaw: -.pi / 4.0, ppuRatio: 0.50)
                                         .frame(width: 42, height: 42)
                                         .background(selected ? CatTheme.paper : CatTheme.ground.opacity(0.75), in: Circle())
                                         .overlay(
@@ -638,94 +652,29 @@ public struct MenuBarPopoverView: View {
 
             Divider().overlay(CatTheme.line)
 
-            // Body Proportion Switcher (经典修长 vs 圆润团子)
-            HStack(spacing: 8) {
-                ForEach(CatProportion.allCases) { prop in
-                    let selected = settings.proportion == prop
-                    Button {
-                        settings.proportion = prop
-                    } label: {
-                        HStack(spacing: 7) {
-                            CatMiniPreview(
-                                coat: settings.coat,
-                                customCoat: settings.activeCustomCoat,
-                                proportion: prop,
-                                furLength: settings.furLength,
-                                clip: .sit,
-                                progress: 0.1,
-                                yaw: -.pi / 4.0,
-                                ppuRatio: 0.50
-                            )
-                            .frame(width: 28, height: 28)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(prop.displayName)
-                                    .font(.system(size: 11.5, weight: selected ? .bold : .semibold))
-                                    .foregroundStyle(CatTheme.ink)
-                                Text(prop.subtitle)
-                                    .font(.system(size: 9.5, weight: .medium))
-                                    .foregroundStyle(CatTheme.text)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(selected ? CatTheme.amber.opacity(0.24) : CatTheme.ground.opacity(0.65), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .stroke(selected ? CatTheme.amber : CatTheme.line, lineWidth: selected ? 1.8 : 1)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            // Fur Length Switcher (短毛 vs 长毛)
-            HStack(spacing: 8) {
-                ForEach(CatFurLength.allCases) { fl in
-                    let selected = settings.furLength == fl
-                    Button {
-                        settings.furLength = fl
-                    } label: {
-                        HStack(spacing: 7) {
-                            CatMiniPreview(
-                                coat: settings.coat,
-                                customCoat: settings.activeCustomCoat,
-                                proportion: settings.proportion,
-                                furLength: fl,
-                                clip: .walk,
-                                progress: 0.25,
-                                yaw: -.pi / 3.0,
-                                ppuRatio: 0.46
-                            )
-                            .frame(width: 28, height: 28)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(fl.displayName)
-                                    .font(.system(size: 11.5, weight: selected ? .bold : .semibold))
-                                    .foregroundStyle(CatTheme.ink)
-                                Text(fl.subtitle)
-                                    .font(.system(size: 9.5, weight: .medium))
-                                    .foregroundStyle(CatTheme.text)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(selected ? CatTheme.amber.opacity(0.24) : CatTheme.ground.opacity(0.65), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .stroke(selected ? CatTheme.amber : CatTheme.line, lineWidth: selected ? 1.8 : 1)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+            choice("体型", CatProportion.allCases, $settings.proportion) { $0.displayName }
+            choice("脸型", CatFace.allCases, $settings.face) { $0.displayName }
+            choice("毛长", CatFurLength.allCases, $settings.furLength) { $0.displayName }
+            choice("性格", CatPersonality.allCases, $settings.personality) { $0.displayName }
+                .help("安静关闭自主动作，温顺偶尔理毛，活泼更容易急刹和探头。")
             } // end if showCoatSection
         }
         .padding(11)
         .background(CatTheme.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .clipped()
+    }
+
+    private func choice<T: Hashable>(_ label: String, _ items: [T], _ selection: Binding<T>,
+                                      title: @escaping (T) -> String) -> some View {
+        HStack(spacing: 6) {
+            Text(label).font(.system(size: 11, weight: .semibold)).foregroundStyle(CatTheme.text)
+            Picker(label, selection: selection) {
+                ForEach(items, id: \.self) { item in Text(title(item)).tag(item) }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .controlSize(.small)
+        }
     }
 
     // MARK: - Size & Pointer Mode
@@ -767,6 +716,8 @@ public struct MenuBarPopoverView: View {
 
             Divider().overlay(CatTheme.line)
 
+            Toggle("输入文字或调整窗口时自动避让", isOn: $settings.avoidEditing)
+                .font(.system(size: 11)).toggleStyle(.switch).controlSize(.small)
             HStack(spacing: 8) {
                 ForEach(CursorFollowMode.allCases) { mode in
                     let active = settings.followMode == mode

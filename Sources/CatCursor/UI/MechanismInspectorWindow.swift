@@ -46,7 +46,7 @@ public final class MechanismInspectorWindowController: NSObject, NSWindowDelegat
             backing: .buffered,
             defer: false
         )
-        win.title = "猫咪光标 · 动作实验室"
+        win.title = "NekoCursor · 动作实验室"
         win.titlebarAppearsTransparent = true
         win.isMovableByWindowBackground = true
         win.backgroundColor = NSColor(red: 0.918, green: 0.918, blue: 0.918, alpha: 1.0)
@@ -172,9 +172,9 @@ private struct MechanismInspectorRootView: View {
     private var topBar: some View {
         HStack(spacing: 12) {
             HStack(spacing: 8) {
-                CatMiniPreview(coat: settings.coat, customCoat: settings.activeCustomCoat, proportion: settings.proportion, furLength: settings.furLength, clip: .sit, progress: 0.0, yaw: -.pi / 4.0, ppuRatio: 0.50)
+                CatMiniPreview(coat: settings.coat, customCoat: settings.activeCustomCoat, proportion: settings.proportion, face: settings.face, furLength: settings.furLength, clip: .sit, progress: 0.0, yaw: -.pi / 4.0, ppuRatio: 0.50)
                     .frame(width: 30, height: 30)
-                Text("猫咪光标")
+                Text("NekoCursor 1.3")
                     .font(.system(size: 16, weight: .bold, design: .rounded))
                     .foregroundStyle(CatTheme.ink)
             }
@@ -230,7 +230,7 @@ private struct MechanismInspectorRootView: View {
             CatMiniPreview(
                 coat: settings.coat,
                 customCoat: settings.activeCustomCoat,
-                proportion: settings.proportion,
+                proportion: settings.proportion, face: settings.face,
                 furLength: settings.furLength,
                 clip: vm.selectedClip,
                 progress: currentProgress,
@@ -253,8 +253,8 @@ private struct MechanismInspectorRootView: View {
 
             VStack(spacing: 9) {
                 clipRow([.idle, .walk, .run, .sit, .loaf, .loading, .lieDown, .sleep])
-                clipRow([.wakeUp, .leftPaw, .rightPaw, .bothPaws, .drag])
-                clipRow([.spinAndFall, .purrAndTurn, .stretch, .meow, .roll])
+                clipRow([.wakeUp, .leftPaw, .rightPaw, .bothPaws, .drag, .brake, .peek])
+                clipRow([.spinAndFall, .purrAndTurn, .stretch, .meow, .roll, .wash, .lick])
             }
             .padding(.horizontal, 20)
 
@@ -431,7 +431,7 @@ private struct MechanismInspectorRootView: View {
                                     CatMiniPreview(
                                         coat: settings.coat,
                                         customCoat: settings.activeCustomCoat,
-                                        proportion: settings.proportion,
+                                        proportion: settings.proportion, face: settings.face,
                                         furLength: settings.furLength,
                                         clip: clip,
                                         progress: progress,
@@ -481,7 +481,7 @@ private struct MechanismInspectorRootView: View {
                                             CatMiniPreview(
                                                 coat: settings.coat,
                                                 customCoat: settings.activeCustomCoat,
-                                                proportion: settings.proportion,
+                                                proportion: settings.proportion, face: settings.face,
                                                 furLength: settings.furLength,
                                                 clip: clip,
                                                 progress: p,

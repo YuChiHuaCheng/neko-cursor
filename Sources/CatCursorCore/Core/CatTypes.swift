@@ -21,6 +21,7 @@ public enum CatClip: String, CaseIterable, Codable, Sendable, Identifiable {
     case stretch
     case meow
     case roll
+    case wash, lick, brake, peek
 
     public var id: String { rawValue }
 
@@ -44,6 +45,10 @@ public enum CatClip: String, CaseIterable, Codable, Sendable, Identifiable {
         case .stretch: return "伸懒腰"
         case .meow: return "喵呜"
         case .roll: return "打滚"
+        case .wash: return "洗脸"
+        case .lick: return "舔爪"
+        case .brake: return "急刹车"
+        case .peek: return "探头"
         }
     }
 
@@ -68,6 +73,10 @@ public enum CatClip: String, CaseIterable, Codable, Sendable, Identifiable {
         case .stretch: return 24
         case .meow: return 28
         case .roll: return 24
+        case .wash: return 48
+        case .lick: return 36
+        case .brake: return 16
+        case .peek: return 32
         }
     }
 
@@ -92,6 +101,10 @@ public enum CatClip: String, CaseIterable, Codable, Sendable, Identifiable {
         case .stretch: return 2.8
         case .meow: return 1.1
         case .roll: return 0.64
+        case .wash: return 2.0
+        case .lick: return 1.55
+        case .brake: return 0.52
+        case .peek: return 1.35
         }
     }
 
@@ -100,30 +113,49 @@ public enum CatClip: String, CaseIterable, Codable, Sendable, Identifiable {
         switch self {
         case .idle, .walk, .run, .sit, .loaf, .loading, .sleep, .stretch, .roll, .drag:
             return true
-        case .lieDown, .wakeUp, .leftPaw, .rightPaw, .bothPaws, .spinAndFall, .purrAndTurn, .meow:
+        case .lieDown, .wakeUp, .leftPaw, .rightPaw, .bothPaws, .spinAndFall, .purrAndTurn, .meow, .wash, .lick, .brake, .peek:
             return false
         }
     }
 }
 
-/// Overall feline body & head silhouette proportion preset (pure minimalist subtraction aesthetic).
 public enum CatProportion: String, CaseIterable, Codable, Sendable, Identifiable {
-    case classic
-    case round
-
+    case slim, classic, round
     public var id: String { rawValue }
-
     public var displayName: String {
         switch self {
-        case .classic: return "经典修长"
-        case .round: return "圆润团子"
+        case .slim: return "纤细"
+        case .classic: return "经典"
+        case .round: return "圆润"
         }
     }
-
-    public var subtitle: String {
+    public var softness: Double {
         switch self {
-        case .classic: return "灵巧修长尖耳比例"
-        case .round: return "软糯大头圆耳团子"
+        case .slim, .classic: return 0
+        case .round: return 0.35
+        }
+    }
+}
+
+public enum CatFace: String, CaseIterable, Sendable {
+    case natural, pointed, round, bun
+    public var displayName: String {
+        switch self {
+        case .natural: return "随体型"
+        case .pointed: return "尖脸"
+        case .round: return "圆脸"
+        case .bun: return "包子脸"
+        }
+    }
+}
+
+public enum CatPersonality: String, CaseIterable, Sendable {
+    case calm, gentle, lively
+    public var displayName: String {
+        switch self {
+        case .calm: return "安静"
+        case .gentle: return "温顺"
+        case .lively: return "活泼"
         }
     }
 }
