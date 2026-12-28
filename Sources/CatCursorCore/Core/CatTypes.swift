@@ -101,7 +101,7 @@ public enum CatClip: String, CaseIterable, Codable, Sendable, Identifiable {
         case .stretch: return 2.8
         case .meow: return 1.1
         case .roll: return 0.64
-        case .wash: return 2.0
+        case .wash: return 2.55
         case .lick: return 1.55
         case .brake: return 0.52
         case .peek: return 1.35

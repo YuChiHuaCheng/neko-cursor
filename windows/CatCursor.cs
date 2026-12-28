@@ -203,11 +203,20 @@ namespace CatCursorWin
                 headOffY -= 5f * pulse;
                 tiltDeg = dirSign * 11f * pulse;
             }
-            if (washing || licking)
+            if (washing)
+            {
+                happy = true;
+                bool combStage = progress >= 0.42f;
+                float u = combStage ? ((progress - 0.42f) / 0.24f) % 1f : (progress / 0.42f);
+                float bobWave = (float)Math.Sin(2f * Math.PI * u);
+                headOffY += (combStage ? 3.5f + bobWave * 1.6f : 3.0f + Math.Abs(bobWave) * 1.4f) * pulse;
+                tiltDeg = (combStage ? -11f - bobWave * 4f : -4f) * pulse;
+            }
+            else if (licking)
             {
                 happy = true;
                 headOffY += (3f + stroke * 1.5f) * pulse;
-                tiltDeg = (washing ? -9f : 5f) * pulse;
+                tiltDeg = 5f * pulse;
             }
             GraphicsState saved = g.Save();
             g.TranslateTransform(cx, cy);
@@ -424,8 +433,35 @@ namespace CatCursorWin
 
             if ((washing || licking) && facingZ > -0.22f)
             {
-                float px = headOffX + facingX * 3f - (washing ? 7f + 3f * stroke : 1f);
-                float py = 12f + (headOffY + (washing ? 1f + 6f * stroke : 11f) - 12f) * pulse;
+                float px, py;
+                bool showLick = licking;
+                float lickAmp = (5f + 2f * stroke) * pulse;
+                if (washing)
+                {
+                    if (progress < 0.42f)
+                    {
+                        float uL = progress / 0.42f;
+                        float lickWave = (float)Math.Max(0.0, Math.Sin(2.0 * Math.PI * uL));
+                        px = headOffX + facingX * 3f - 1.5f;
+                        py = 12f + (headOffY + 10.5f - lickWave * 1.5f - 12f) * pulse;
+                        showLick = lickWave > 0.15f;
+                        lickAmp = (4.5f + 2.2f * lickWave) * pulse;
+                    }
+                    else
+                    {
+                        float uC = ((progress - 0.42f) / 0.24f) % 1f;
+                        double ang = uC * Math.PI * 2.0;
+                        float earArcX = -10.5f - (float)Math.Sin(ang) * 4.5f;
+                        float earArcY = headOffY - 4.5f - (float)Math.Cos(ang) * 7.5f;
+                        px = headOffX + facingX * 3f + earArcX;
+                        py = 12f + (earArcY - 12f) * pulse;
+                    }
+                }
+                else
+                {
+                    px = headOffX + facingX * 3f - 1f;
+                    py = 12f + (headOffY + 11f - 12f) * pulse;
+                }
                 Color paw = coat.whiteMarkings != null && coat.whiteMarkings.socks
                     ? BuiltInCoats.ParseHex(coat.whiteMarkings.colorHex, Color.White) : fur;
                 using (var outline = new Pen(rim, 9f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
@@ -435,7 +471,7 @@ namespace CatCursorWin
                     g.DrawLine(outline, -7f, 9f, px, py);
                     g.DrawLine(arm, -7f, 9f, px, py);
                     g.FillEllipse(mitt, px - 3.6f, py - 3.6f, 7.2f, 7.2f);
-                    if (licking) g.FillEllipse(Brushes.LightCoral, px - 1f, headOffY + 4f, 4f, (5f + 2f * stroke) * pulse);
+                    if (showLick) g.FillEllipse(Brushes.LightCoral, px - 1f, headOffY + 4f, 4f, lickAmp);
                 }
             }
 
@@ -872,7 +908,8 @@ namespace CatCursorWin
 
         private void React(CatState state, bool automatic)
         {
-            TriggerState(state, state == CatState.Brake ? 0.45f : state == CatState.Peek ? 1.15f : 1.85f);
+            float dur = state == CatState.Brake ? 0.45f : state == CatState.Peek ? 1.15f : state == CatState.Wash ? 2.45f : 1.85f;
+            TriggerState(state, dur);
             _automatic = automatic;
             _fastUntil = 0;
         }

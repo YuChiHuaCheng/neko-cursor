@@ -62,26 +62,10 @@ public enum CatAnimations {
             return evalMeow(t)
         case .roll:
             return evalRollCycle(t)
-        case .wash, .lick:
-            let washing = clip == .wash
-            var p = evalSit(t * 0.35)
-            let lift = win(t, 0, 1, 0.19)
-            let stroke = 0.5 - 0.5 * cosTau(t * (washing ? 3 : 4))
-            let side = yaw < 0 ? 1.0 : -1.0
-            p.head.yaw = side * 0.2
-            p.head.roll += side * lift * (washing ? 0.28 : 0.11)
-            p.head.pitch += lift * (washing ? 0.16 : 0.38 + 0.12 * stroke)
-            p.head.y -= lift * (washing ? 3 : 7 + 2 * stroke)
-            p.eyes.open *= 1 - 0.98 * lift
-            p.eyes.happy = lift
-            p.mouth.open = washing ? 0 : lift * stroke * 0.62
-            var paw = side > 0 ? p.legFL : p.legFR
-            paw.x = side * mix(7.5, washing ? 17 - 7 * stroke : 6, lift)
-            paw.y = lift * (washing ? 40 + 19 * stroke : 33 + stroke)
-            paw.z += lift * (washing ? 10 : 13)
-            paw.curl = 0.75 * lift
-            if side > 0 { p.legFL = paw } else { p.legFR = paw }
-            return p
+        case .wash:
+            return evalWash(t, yaw: yaw)
+        case .lick:
+            return evalLick(t, yaw: yaw)
         case .brake:
             var p = evalIdle(t * 0.13)
             let skid = sin(.pi * pow(t, 0.62))
@@ -1391,6 +1375,155 @@ public enum CatAnimations {
             blended.root.squash = mix(blended.root.squash, 0.94, effort)
         }
         return blended
+    }
+
+    // MARK: - 14b. Grooming: Wash Face (Lick Paw -> Comb Behind Ear -> Wipe Cheek) & Lick Paw
+
+    /// Realistic 2-stage cat face wash with clear 3/4 silhouette readability:
+    /// 1) Lift camera-facing paw out in front of the muzzle and lick it twice (`t = 0.08...0.40`)
+    /// 2) Arc the paw HIGH up behind the ear (breaking silhouette), fold the ear slightly as the
+    ///    curled paw combs forward-down over the ear & cheek twice (`t = 0.40...0.88`), then lower cleanly!
+    private static func evalWash(_ t: Double, yaw: Double) -> CatPose {
+        var p = evalSit(t * 0.22)
+        let side = yaw < 0 ? 1.0 : -1.0
+        let active = ss(0.0, 0.10, t) * (1.0 - ss(0.89, 1.0, t))
+        guard active > 0.0005 else { return p }
+
+        // Smooth transition from Stage 1 (licking paw) to Stage 2 (combing behind ear -> cheek)
+        let combBlend = ss(0.37, 0.44, t)
+        let lickWeight = active * (1.0 - combBlend)
+        let combWeight = active * combBlend
+
+        // Stage 1: two crisp licks on the raised paw (`t = 0.12...0.39`)
+        let lick1 = bump(t, 0.18, 0.065)
+        let lick2 = bump(t, 0.31, 0.065)
+        let lickPulse = max(lick1, lick2)
+
+        // Stage 2: two big circular behind-ear -> over-ear -> cheek -> muzzle strokes (`t = 0.41...0.89`)
+        let strokeIdx: Double
+        let u: Double
+        if t < 0.65 {
+            strokeIdx = 0.0
+            u = clamp((t - 0.41) / 0.24, 0.0, 1.0)
+        } else {
+            strokeIdx = 1.0
+            u = clamp((t - 0.65) / 0.24, 0.0, 1.0)
+        }
+
+        // Smooth circular orbit angle `theta` for the ear-comb loop:
+        // u = 0.00: front-lower chin `(x: 7, y: 34, z: 30)`
+        // u = 0.35: HIGH behind/beside ear `(x: 26, y: 61, z: 5)` — clearly breaks upper-side silhouette!
+        // u = 0.62: sweeping FORWARD over ear/cheek `(x: 16, y: 47, z: 22)`
+        // u = 0.90: finishing down past whisker pad `(x: 6, y: 33, z: 31)`
+        let upArc = ss(0.0, 0.36, u) * (1.0 - ss(0.38, 0.84, u))
+        let frontSweep = ss(0.34, 0.86, u)
+        let combBoost = strokeIdx > 0.5 ? 1.06 : 1.0
+
+        // Stage 1 paw target: clearly held out in front of the muzzle so both curled paw & pink lick read!
+        let lickPawX = side * (4.8 + 1.0 * lickPulse)
+        let lickPawY = 34.5 + 3.0 * lickPulse
+        let lickPawZ = 33.0 + 1.5 * lickPulse
+
+        // Stage 2 paw target: stays inside the 2-bone IK reach (`< 34` from lifted shoulder) while breaking
+        // the upper-side silhouette right behind the ear (`z = -4, x = 25 -> screenX ≈ +20.5`), then sweeps
+        // smoothly forward-down over the ear & cheek!
+        let combPawX = side * (
+            mix(6.5, 25.0 * combBoost, upArc)
+            + sin(frontSweep * .pi) * 6.5
+        )
+        let combPawY = mix(34.0, 56.0 * combBoost, upArc)
+            + sin(frontSweep * .pi) * 7.5
+        let combPawZ = mix(31.5, -3.5, upArc)
+            + sin(frontSweep * .pi) * 4.0
+
+        // Ear bends forward & slightly outward right as the paw sweeps over it (`u ≈ 0.34...0.66`)
+        let earPress = combWeight * bump(u, 0.48, 0.19) * combBoost
+        // Head gently nods & tilts into the combing stroke
+        let wipeYield = combWeight * bump(u, 0.56, 0.24)
+
+        // Keep face turned nicely 3/4 toward the viewer so both eyes, pink mouth & ear-comb are clearly visible!
+        let baseYaw = mix(p.head.yaw, 0.0, active)
+        let baseRoll = mix(p.head.roll, 0.0, active)
+        let basePitch = mix(p.head.pitch, 0.0, active)
+
+        let lickHeadYaw = side * 0.36
+        let combHeadYaw = side * (0.22 - 0.12 * upArc + 0.14 * wipeYield)
+        p.head.yaw = baseYaw + lickHeadYaw * lickWeight + combHeadYaw * combWeight
+
+        // Gentle head tilt INTO the grooming paw (`head.roll < 0` tilts top-of-head toward `+X`)
+        let lickHeadRoll = -side * (0.07 + 0.04 * lickPulse)
+        let combHeadRoll = -side * (0.14 + 0.16 * earPress + 0.08 * upArc)
+        p.head.roll = baseRoll + lickHeadRoll * lickWeight + combHeadRoll * combWeight
+
+        // Moderate pitch so mouth stays clearly visible during licking and head tilts naturally into comb!
+        let lickHeadPitch = 0.14 + 0.11 * lickPulse
+        let combHeadPitch = 0.08 + 0.16 * wipeYield - 0.05 * upArc
+        p.head.pitch = basePitch + lickHeadPitch * lickWeight + combHeadPitch * combWeight
+
+        p.head.y -= (2.4 + 1.6 * lickPulse) * lickWeight + (3.8 + 2.4 * wipeYield) * combWeight
+        p.head.z += 2.6 * lickWeight + (1.4 + 1.4 * wipeYield) * combWeight
+
+        // Lift shoulder slightly as paw reaches behind ear (like a real cat) so IK never clamps!
+        p.chest.y += 4.2 * upArc * combWeight
+        p.chest.roll += -side * (0.06 + 0.08 * upArc + 0.04 * wipeYield) * combWeight
+
+        // Grooming-side ear visibly folds forward & slightly outward as the paw combs over it, then springs back!
+        if side > 0 {
+            p.earL.pitch -= 0.38 * earPress
+            p.earL.splay += 0.28 * earPress
+        } else {
+            p.earR.pitch -= 0.38 * earPress
+            p.earR.splay += 0.28 * earPress
+        }
+
+        // Happy curved eyes throughout; cute pink open mouth/lick pulse during Stage 1!
+        p.eyes.open *= 1.0 - 0.96 * active
+        p.eyes.happy = active
+        p.mouth.open = lickWeight * lickPulse * 0.68
+
+        // Blend paw smoothly: sit floor -> front lick -> behind-ear comb loop -> sit floor
+        let targetPawX = mix(lickPawX, combPawX, combBlend)
+        let targetPawY = mix(lickPawY, combPawY, combBlend)
+        let targetPawZ = mix(lickPawZ, combPawZ, combBlend)
+
+        var paw = side > 0 ? p.legFL : p.legFR
+        paw.x = mix(paw.x, targetPawX, active)
+        paw.y = mix(paw.y, targetPawY, active)
+        paw.z = mix(paw.z, targetPawZ, active)
+        paw.curl = active * mix(0.75, 0.88, combBlend)
+        if side > 0 { p.legFL = paw } else { p.legFR = paw }
+
+        // Keep supporting front paw planted cleanly
+        if side > 0 {
+            p.legFR.x = mix(p.legFR.x, -8.5, active)
+        } else {
+            p.legFL.x = mix(p.legFL.x, 8.5, active)
+        }
+
+        // Gentle contented tail sway
+        p.tail.curlSide += 0.16 * active * sinTau(t * 1.5)
+        return p
+    }
+
+    private static func evalLick(_ t: Double, yaw: Double) -> CatPose {
+        var p = evalSit(t * 0.35)
+        let lift = win(t, 0, 1, 0.19)
+        let stroke = 0.5 - 0.5 * cosTau(t * 4)
+        let side = yaw < 0 ? 1.0 : -1.0
+        p.head.yaw = mix(p.head.yaw, side * 0.22, lift)
+        p.head.roll = mix(p.head.roll, -side * 0.12, lift)
+        p.head.pitch += lift * (0.36 + 0.14 * stroke)
+        p.head.y -= lift * (6.5 + 2.2 * stroke)
+        p.eyes.open *= 1 - 0.98 * lift
+        p.eyes.happy = lift
+        p.mouth.open = lift * stroke * 0.60
+        var paw = side > 0 ? p.legFL : p.legFR
+        paw.x = side * mix(7.5, 6.2, lift)
+        paw.y = lift * (31.0 + 2.2 * stroke)
+        paw.z += lift * 9.5
+        paw.curl = 0.80 * lift
+        if side > 0 { p.legFL = paw } else { p.legFR = paw }
+        return p
     }
 
     // MARK: - 15. Meow (`wA` + `f` / `scream` + `rA`)

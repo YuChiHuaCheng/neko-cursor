@@ -32,6 +32,16 @@ private func handleUtilityFlagsIfPresent() -> Bool {
         exportVisualStyleComparisonSheet(jsonPath: jsonPath, to: outPath)
         return true
     }
+    if let idx = args.firstIndex(of: "--render-clip-strip"), idx + 2 < args.count {
+        let clipName = args[idx + 1]
+        let outPath = args[idx + 2]
+        if let clip = CatClip(rawValue: clipName) {
+            exportClipStrip(clip: clip, to: outPath)
+            return true
+        }
+        fputs("Unknown clip: \(clipName)\n", stderr)
+        exit(1)
+    }
     if args.contains("--verify-audio") {
         let engine = SoundEngine()
         let loaded = engine.loadedAssetCount
@@ -367,6 +377,59 @@ private func exportVisualStyleComparisonSheet(jsonPath: String, to outPath: Stri
 
     guard let cgImg = ctx.makeImage() else { exit(1) }
     writePNG(image: cgImg, to: outPath)
+}
+
+private func exportClipStrip(clip: CatClip, to path: String) {
+    let cols = 6
+    let rows = 2
+    let cell = 220
+    let width = cols * cell
+    let height = rows * cell
+    let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    guard let ctx = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else { exit(1) }
+
+    ctx.setFillColor(CGColor(srgbRed: 0.918, green: 0.918, blue: 0.918, alpha: 1.0))
+    ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+    // 6 key phases across the full wash cycle (shown on BOTH Round Orange & Classic Black):
+    // 1: lick1 (0.18), 2: lick2 (0.31), 3: arc behind ear (0.49), 4: ear comb press (0.53), 5: cheek sweep (0.60), 6: finish/settle (0.92)
+    let phases: [Double] = [0.18, 0.31, 0.49, 0.53, 0.60, 0.92]
+    let yaw = CatStateMachine.canonicalRestYaw
+    for r in 0..<rows {
+        let coat: CatCoat = (r == 0) ? .orange : .black
+        let prop: CatProportion = (r == 0) ? .round : .classic
+        let showBones = false
+        for c in 0..<cols {
+            let t = phases[c]
+            let rowY = (rows - 1 - r) * cell
+            let rect = CGRect(x: c * cell, y: rowY, width: cell, height: cell)
+            let card = rect.insetBy(dx: 8, dy: 8)
+            ctx.setFillColor(CGColor(srgbRed: 0.965, green: 0.965, blue: 0.953, alpha: 1.0))
+            ctx.addPath(CGPath(roundedRect: card, cornerWidth: 18, cornerHeight: 18, transform: nil))
+            ctx.fillPath()
+
+            let pose = CatAnimations.evaluate(clip: clip, progress: t, yaw: yaw)
+            CatRenderer.draw(
+                in: ctx,
+                rect: card,
+                pose: pose,
+                yaw: yaw,
+                pixelsPerUnit: 72.0,
+                options: CatRenderer.RenderOptions(
+                    coat: coat,
+                    proportion: prop,
+                    showBones: showBones,
+                    showShadow: true,
+                    showPlatform: false
+                )
+            )
+        }
+    }
+    guard let cgImg = ctx.makeImage() else { exit(1) }
+    writePNG(image: cgImg, to: path)
 }
 
 if !handleUtilityFlagsIfPresent() {
