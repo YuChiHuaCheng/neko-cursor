@@ -121,17 +121,29 @@ private struct MechanismInspectorRootView: View {
         vm.customYaw ?? compassArrows[vm.directionIndex].yaw
     }
 
+    private var activeClip: CatClip {
+        vm.selectedClip.isSupported(for: settings.species) ? vm.selectedClip : .sit
+    }
+
+    private var activeFace: CatFace {
+        settings.species == .frenchie ? .natural : settings.face
+    }
+
+    private var supportedClips: [CatClip] {
+        CatClip.allCases.filter { $0.isSupported(for: settings.species) }
+    }
+
     private var currentFrameIndex: Int {
-        let count = max(1, vm.selectedClip.frameCount)
+        let count = max(1, activeClip.frameCount)
         let idx = Int(vm.frameFloat.rounded(.down)) % count
         return idx < 0 ? idx + count : idx
     }
 
     private var currentProgress: Double {
-        if vm.selectedClip.loops {
-            return Double(currentFrameIndex) / Double(max(1, vm.selectedClip.frameCount))
+        if activeClip.loops {
+            return Double(currentFrameIndex) / Double(max(1, activeClip.frameCount))
         }
-        return Double(currentFrameIndex) / Double(max(1, vm.selectedClip.frameCount - 1))
+        return Double(currentFrameIndex) / Double(max(1, activeClip.frameCount - 1))
     }
 
     var body: some View {
@@ -157,12 +169,21 @@ private struct MechanismInspectorRootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(CatTheme.ground)
+        .onChange(of: settings.species) { newSpecies in
+            if !vm.selectedClip.isSupported(for: newSpecies) {
+                vm.selectedClip = .sit
+                vm.frameFloat = 0
+            }
+            if let sheetClip = vm.inspectedSheetClip, !sheetClip.isSupported(for: newSpecies) {
+                vm.inspectedSheetClip = nil
+            }
+        }
         .onReceive(timer) { _ in
             guard vm.selectedTab == .mechanism && vm.isPlaying else { return }
-            let fps = Double(vm.selectedClip.frameCount) / max(0.1, vm.selectedClip.duration)
+            let fps = Double(activeClip.frameCount) / max(0.1, activeClip.duration)
             vm.frameFloat += (fps * vm.speedMultiplier) / 60.0
-            if vm.frameFloat >= Double(vm.selectedClip.frameCount) {
-                vm.frameFloat = vm.frameFloat.truncatingRemainder(dividingBy: Double(vm.selectedClip.frameCount))
+            if vm.frameFloat >= Double(activeClip.frameCount) {
+                vm.frameFloat = vm.frameFloat.truncatingRemainder(dividingBy: Double(activeClip.frameCount))
             }
         }
     }
@@ -172,9 +193,9 @@ private struct MechanismInspectorRootView: View {
     private var topBar: some View {
         HStack(spacing: 12) {
             HStack(spacing: 8) {
-                CatMiniPreview(coat: settings.coat, customCoat: settings.activeCustomCoat, proportion: settings.proportion, face: settings.face, furLength: settings.furLength, clip: .sit, progress: 0.0, yaw: -.pi / 4.0, ppuRatio: 0.50)
+                CatMiniPreview(species: settings.species, coat: settings.coat, frenchieCoat: settings.frenchieCoat, customCoat: settings.activeCustomCoat, proportion: settings.proportion, face: activeFace, furLength: settings.furLength, clip: .sit, progress: 0.0, yaw: -.pi / 4.0, ppuRatio: 0.50)
                     .frame(width: 30, height: 30)
-                Text("NekoCursor 1.3")
+                Text("NekoCursor 1.4")
                     .font(.system(size: 16, weight: .bold, design: .rounded))
                     .foregroundStyle(CatTheme.ink)
             }
@@ -182,13 +203,21 @@ private struct MechanismInspectorRootView: View {
             Spacer()
 
             Button {
-                settings.toggleCoatBlackOrange()
+                if settings.species == .frenchie {
+                    settings.selectBuiltInFrenchieCoat(settings.frenchieCoat.next)
+                } else {
+                    settings.toggleCoatBlackOrange()
+                }
             } label: {
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(settings.coat == .black ? Color(red: 0.91, green: 0.52, blue: 0.18) : CatTheme.ink)
+                        .fill(settings.species == .frenchie
+                            ? Color(cgColor: CatPalette.palette(for: settings.frenchieCoat.next).fur)
+                            : (settings.coat == .black ? Color(red: 0.91, green: 0.52, blue: 0.18) : CatTheme.ink))
                         .frame(width: 10, height: 10)
-                    Text(settings.coat == .black ? "切换橘猫" : "切换黑猫")
+                    Text(settings.species == .frenchie
+                        ? "切换" + settings.frenchieCoat.next.displayName
+                        : (settings.coat == .black ? "切换橘猫" : "切换黑猫"))
                         .font(.system(size: 12, weight: .semibold))
                 }
                 .padding(.horizontal, 12)
@@ -205,7 +234,7 @@ private struct MechanismInspectorRootView: View {
                     Button {
                         vm.selectedTab = tab
                     } label: {
-                        Text(tab.rawValue)
+                        Text(tab == .mechanism && settings.species == .frenchie ? "动作预览" : tab.rawValue)
                             .font(.system(size: 13, weight: active ? .bold : .medium))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
@@ -228,15 +257,17 @@ private struct MechanismInspectorRootView: View {
     private var mechanismView: some View {
         VStack(spacing: 18) {
             CatMiniPreview(
+                species: settings.species,
                 coat: settings.coat,
+                frenchieCoat: settings.frenchieCoat,
                 customCoat: settings.activeCustomCoat,
-                proportion: settings.proportion, face: settings.face,
+                proportion: settings.proportion, face: activeFace,
                 furLength: settings.furLength,
-                clip: vm.selectedClip,
+                clip: activeClip,
                 progress: currentProgress,
                 yaw: activeYaw,
                 ppuRatio: 0.40,
-                showBones: vm.showBonesLocal,
+                showBones: settings.species == .cat && vm.showBonesLocal,
                 showPlatform: true,
                 activeDirection: vm.customYaw == nil ? vm.directionIndex : nil
             )
@@ -264,17 +295,17 @@ private struct MechanismInspectorRootView: View {
                     HStack(spacing: 10) {
                         transportButton(icon: "chevron.left") {
                             vm.isPlaying = false
-                            vm.frameFloat = Double((currentFrameIndex - 1 + vm.selectedClip.frameCount) % vm.selectedClip.frameCount)
+                            vm.frameFloat = Double((currentFrameIndex - 1 + activeClip.frameCount) % activeClip.frameCount)
                         }
                         transportButton(icon: vm.isPlaying ? "pause.fill" : "play.fill") {
                             vm.isPlaying.toggle()
                         }
                         transportButton(icon: "chevron.right") {
                             vm.isPlaying = false
-                            vm.frameFloat = Double((currentFrameIndex + 1) % vm.selectedClip.frameCount)
+                            vm.frameFloat = Double((currentFrameIndex + 1) % activeClip.frameCount)
                         }
 
-                        Text("第 \(currentFrameIndex + 1) / \(vm.selectedClip.frameCount) 帧")
+                        Text("第 \(currentFrameIndex + 1) / \(activeClip.frameCount) 帧")
                             .font(.system(size: 13, weight: .semibold, design: .monospaced))
                             .foregroundStyle(CatTheme.text)
                             .padding(.leading, 6)
@@ -288,7 +319,7 @@ private struct MechanismInspectorRootView: View {
                                 vm.frameFloat = newVal
                             }
                         ),
-                        in: 0...Double(max(1, vm.selectedClip.frameCount - 1)),
+                        in: 0...Double(max(1, activeClip.frameCount - 1)),
                         step: 1
                     )
                     .tint(CatTheme.ink)
@@ -311,17 +342,19 @@ private struct MechanismInspectorRootView: View {
 
                         Spacer()
 
-                        Button {
-                            vm.showBonesLocal.toggle()
-                        } label: {
-                            Text("显示骨骼")
-                                .font(.system(size: 13, weight: .bold))
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 8)
-                                .background(vm.showBonesLocal ? CatTheme.amber : CatTheme.paper, in: Capsule())
-                                .foregroundStyle(CatTheme.ink)
+                        if settings.species == .cat {
+                            Button {
+                                vm.showBonesLocal.toggle()
+                            } label: {
+                                Text("显示骨骼")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 8)
+                                    .background(vm.showBonesLocal ? CatTheme.amber : CatTheme.paper, in: Capsule())
+                                    .foregroundStyle(CatTheme.ink)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
                 .frame(maxWidth: 380)
@@ -335,9 +368,10 @@ private struct MechanismInspectorRootView: View {
     }
 
     private func clipRow(_ clips: [CatClip]) -> some View {
-        HStack(spacing: 8) {
-            ForEach(clips) { clip in
-                let active = vm.selectedClip == clip
+        let visible = clips.filter { $0.isSupported(for: settings.species) }
+        return HStack(spacing: 8) {
+            ForEach(visible) { clip in
+                let active = activeClip == clip
                 Button {
                     vm.selectedClip = clip
                     vm.frameFloat = 0
@@ -346,7 +380,7 @@ private struct MechanismInspectorRootView: View {
                     if clip == .purrAndTurn { onPlayCue(.purr) }
                     if clip == .spinAndFall { onPlayCue(.spinDizzy) }
                 } label: {
-                    Text(clip.displayName)
+                    Text(clip.displayName(for: settings.species))
                         .font(.system(size: 13, weight: active ? .bold : .medium))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
@@ -400,10 +434,10 @@ private struct MechanismInspectorRootView: View {
 
     private var spriteSheetView: some View {
         Group {
-            if let clip = vm.inspectedSheetClip {
+            if let clip = vm.inspectedSheetClip, clip.isSupported(for: settings.species) {
                 VStack(spacing: 14) {
                     HStack {
-                        Text(clip.displayName)
+                        Text(clip.displayName(for: settings.species))
                             .font(.system(size: 18, weight: .bold, design: .rounded))
                             .foregroundStyle(CatTheme.ink)
                         Spacer()
@@ -429,9 +463,11 @@ private struct MechanismInspectorRootView: View {
                                 let progress = Double(frameIdx) / Double(max(1, clip.frameCount - 1))
                                 VStack(spacing: 4) {
                                     CatMiniPreview(
+                                        species: settings.species,
                                         coat: settings.coat,
+                                        frenchieCoat: settings.frenchieCoat,
                                         customCoat: settings.activeCustomCoat,
-                                        proportion: settings.proportion, face: settings.face,
+                                        proportion: settings.proportion, face: activeFace,
                                         furLength: settings.furLength,
                                         clip: clip,
                                         progress: progress,
@@ -460,13 +496,13 @@ private struct MechanismInspectorRootView: View {
             } else {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
-                        ForEach(CatClip.allCases) { clip in
+                        ForEach(supportedClips) { clip in
                             Button {
                                 vm.inspectedSheetClip = clip
                             } label: {
                                 VStack(alignment: .leading, spacing: 6) {
                                     HStack {
-                                        Text(clip.displayName)
+                                        Text(clip.displayName(for: settings.species))
                                             .font(.system(size: 13, weight: .bold))
                                             .foregroundStyle(CatTheme.ink)
                                         Spacer()
@@ -479,9 +515,11 @@ private struct MechanismInspectorRootView: View {
                                         ForEach(0..<4, id: \.self) { sample in
                                             let p = Double(sample) / 3.0 * 0.85 + 0.05
                                             CatMiniPreview(
+                                                species: settings.species,
                                                 coat: settings.coat,
+                                                frenchieCoat: settings.frenchieCoat,
                                                 customCoat: settings.activeCustomCoat,
-                                                proportion: settings.proportion, face: settings.face,
+                                                proportion: settings.proportion, face: activeFace,
                                                 furLength: settings.furLength,
                                                 clip: clip,
                                                 progress: p,
@@ -522,7 +560,9 @@ private struct PlaygroundSandboxView: View {
                 CatTheme.paper.opacity(0.6)
 
                 VStack {
-                    Text("试试移动、点击、滚动、晃动鼠标，拨弄毛线球，或拖动左侧音量条听小猫喵喵叫")
+                    Text(settings.species == .frenchie
+                        ? "试试移动、点击、滚动、晃动鼠标，拨弄毛线球，或拖动左侧音量条听小法斗汪汪叫"
+                        : "试试移动、点击、滚动、晃动鼠标，拨弄毛线球，或拖动左侧音量条听小猫喵喵叫")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(CatTheme.text)
                         .padding(.top, 16)

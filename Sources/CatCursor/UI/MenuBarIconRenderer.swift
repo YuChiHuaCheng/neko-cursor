@@ -6,7 +6,7 @@ import CatCursorCore
 @MainActor
 public enum MenuBarIconRenderer {
     /// Crisp 18x18pt template silhouette for the macOS Menu Bar `NSStatusItem`.
-    public static func makeMenuBarTemplateIcon(isPaused: Bool) -> NSImage {
+    public static func makeMenuBarTemplateIcon(isPaused: Bool, species: PetSpecies = .cat) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let img = NSImage(size: size, flipped: false) { rect in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
@@ -15,23 +15,41 @@ public enum MenuBarIconRenderer {
                 ctx.setAlpha(0.42)
             }
 
-            // Stylized cat head silhouette with pointed ears & tiny curled tail hint
-            let bodyPath = CGMutablePath()
-            bodyPath.move(to: CGPoint(x: 3.2, y: 15.8)) // left ear tip
-            bodyPath.addQuadCurve(to: CGPoint(x: 7.4, y: 12.2), control: CGPoint(x: 5.5, y: 14.5))
-            bodyPath.addQuadCurve(to: CGPoint(x: 10.6, y: 12.2), control: CGPoint(x: 9.0, y: 12.7))
-            bodyPath.addQuadCurve(to: CGPoint(x: 14.8, y: 15.8), control: CGPoint(x: 12.5, y: 14.5)) // right ear tip
-            bodyPath.addQuadCurve(to: CGPoint(x: 15.6, y: 7.6), control: CGPoint(x: 16.0, y: 12.0))
-            bodyPath.addQuadCurve(to: CGPoint(x: 9.0, y: 2.8), control: CGPoint(x: 14.8, y: 3.2))
-            bodyPath.addQuadCurve(to: CGPoint(x: 2.4, y: 7.6), control: CGPoint(x: 3.2, y: 3.2))
-            bodyPath.addQuadCurve(to: CGPoint(x: 3.2, y: 15.8), control: CGPoint(x: 2.0, y: 12.0))
-            bodyPath.closeSubpath()
-
             ctx.setFillColor(NSColor.black.cgColor)
-            ctx.addPath(bodyPath)
-            ctx.fillPath()
+            if species == .frenchie {
+                // Blender v3 French Bulldog silhouette: big round apple head + side-mounted flared bat ears
+                ctx.saveGState()
+                ctx.translateBy(x: 3.4, y: 12.0)
+                ctx.rotate(by: 0.58)
+                ctx.fillEllipse(in: CGRect(x: -2.4, y: -4.0, width: 4.8, height: 8.2))
+                ctx.restoreGState()
 
-            // Punch out crisp expressive eyes using destinationOut so Menu Bar template renders cleanly
+                ctx.saveGState()
+                ctx.translateBy(x: 14.6, y: 12.0)
+                ctx.rotate(by: -0.58)
+                ctx.fillEllipse(in: CGRect(x: -2.4, y: -4.0, width: 4.8, height: 8.2))
+                ctx.restoreGState()
+
+                // Big round chubby Frenchie head
+                ctx.fillEllipse(in: CGRect(x: 2.4, y: 1.8, width: 13.2, height: 12.2))
+            } else {
+                // Stylized cat head silhouette with pointed ears & tiny curled tail hint
+                let bodyPath = CGMutablePath()
+                bodyPath.move(to: CGPoint(x: 3.2, y: 15.8)) // left ear tip
+                bodyPath.addQuadCurve(to: CGPoint(x: 7.4, y: 12.2), control: CGPoint(x: 5.5, y: 14.5))
+                bodyPath.addQuadCurve(to: CGPoint(x: 10.6, y: 12.2), control: CGPoint(x: 9.0, y: 12.7))
+                bodyPath.addQuadCurve(to: CGPoint(x: 14.8, y: 15.8), control: CGPoint(x: 12.5, y: 14.5)) // right ear tip
+                bodyPath.addQuadCurve(to: CGPoint(x: 15.6, y: 7.6), control: CGPoint(x: 16.0, y: 12.0))
+                bodyPath.addQuadCurve(to: CGPoint(x: 9.0, y: 2.8), control: CGPoint(x: 14.8, y: 3.2))
+                bodyPath.addQuadCurve(to: CGPoint(x: 2.4, y: 7.6), control: CGPoint(x: 3.2, y: 3.2))
+                bodyPath.addQuadCurve(to: CGPoint(x: 3.2, y: 15.8), control: CGPoint(x: 2.0, y: 12.0))
+                bodyPath.closeSubpath()
+
+                ctx.addPath(bodyPath)
+                ctx.fillPath()
+            }
+
+            // Punch out crisp expressive eyes (and tiny Frenchie nose dot) using destinationOut
             ctx.setBlendMode(.clear)
             if isPaused {
                 // Sleeping horizontal slits when paused
@@ -43,6 +61,11 @@ public enum MenuBarIconRenderer {
                 ctx.move(to: CGPoint(x: 10.5, y: 7.6))
                 ctx.addLine(to: CGPoint(x: 12.9, y: 7.6))
                 ctx.strokePath()
+            } else if species == .frenchie {
+                ctx.fillEllipse(in: CGRect(x: 4.8, y: 7.2, width: 2.5, height: 2.5))
+                ctx.fillEllipse(in: CGRect(x: 10.7, y: 7.2, width: 2.5, height: 2.5))
+                // Broad flat Frenchie button nose cutout
+                ctx.fillEllipse(in: CGRect(x: 7.6, y: 4.7, width: 2.8, height: 1.8))
             } else {
                 // Hollow ring eyes
                 ctx.setStrokeColor(NSColor.black.cgColor)

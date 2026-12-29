@@ -11,9 +11,20 @@ public final class SoundEngine {
     public enum SoundID: String, CaseIterable, Sendable {
         case meow1, meow2, meow3, meow4
         case mew1, mew2
+        case woof1, woof2, woof3, woof4
+        case yip1, yip2
         case pat, pats
         case rub, drop, fall
         case roll, purr, sleep
+
+        var fileExtension: String {
+            switch self {
+            case .woof1, .woof2, .woof3, .woof4, .yip1, .yip2:
+                return "m4a"
+            default:
+                return "mp3"
+            }
+        }
 
         /// Exact loop `(startSec, durationSec)` from `JV.loops` in `cat-cursor-xi.vercel.app`.
         var loopWindow: (start: Double, duration: Double)? {
@@ -44,10 +55,24 @@ public final class SoundEngine {
         }
     }
 
+    public var species: PetSpecies = .cat {
+        didSet {
+            guard species != oldValue else { return }
+            playback.queue.async { [playback, species] in playback.species = species }
+        }
+    }
+
     public var coat: CatCoat = .black {
         didSet {
             guard coat != oldValue else { return }
             playback.queue.async { [playback, coat] in playback.coat = coat }
+        }
+    }
+
+    public var frenchieCoat: FrenchieCoat = .puppy {
+        didSet {
+            guard frenchieCoat != oldValue else { return }
+            playback.queue.async { [playback, frenchieCoat] in playback.frenchieCoat = frenchieCoat }
         }
     }
 
@@ -130,7 +155,9 @@ private final class AudioPlayback: @unchecked Sendable {
         }
     }
 
+    var species: PetSpecies = .cat
     var coat: CatCoat = .black
+    var frenchieCoat: FrenchieCoat = .puppy
     var customVoicePitch: Float? = nil
 
     private let engine = AVAudioEngine()
@@ -154,6 +181,7 @@ private final class AudioPlayback: @unchecked Sendable {
     // Original site playback state (`mV` in `ui.js`)
     private var lastGroupPlayTime: [String: CFTimeInterval] = [:]
     private var meowCursor: Int = 0
+    private var woofCursor: Int = 0
     private var lastSyncedClip: CatClip?
     private var sleepEnteredAt: CFTimeInterval = -1e9
     private var purrPreviewStopWork: DispatchWorkItem?
@@ -220,6 +248,10 @@ private final class AudioPlayback: @unchecked Sendable {
         guard enabled, masterVolume > 0.01 else { return }
         switch cue {
         case .meow(let pitch):
+            if species == .frenchie {
+                playWoof(loud: pitch > 0.90)
+                return
+            }
             // Matches `mV.meow(loud)`: loud -> cycle meow1..4 (gap 0.7s), soft -> mew1..2 (gap 0.35s)
             playMeow(loud: pitch > 0.90)
 
@@ -232,6 +264,7 @@ private final class AudioPlayback: @unchecked Sendable {
             playFall()
 
         case .purr:
+            guard species == .cat else { return }
             // One-shot preview (e.g. Mechanism Inspector button): 2.2s purr preview
             triggerPurrPreview()
 
@@ -239,21 +272,37 @@ private final class AudioPlayback: @unchecked Sendable {
             playOneShot(.roll, rate: 1.0, vary: 0.08, gain: 0.85, group: "rollOneShot", gap: 0.25)
 
         case .wakeStretch:
+            if species == .frenchie {
+                let softPool: [SoundID] = [.yip1, .yip2]
+                let choice = softPool[Int.random(in: 0..<softPool.count)]
+                playOneShot(choice, rate: frenchieRate(), vary: 0.08, gain: 0.62, group: "wake", gap: 0.4)
+                return
+            }
             let softPool: [SoundID] = [.mew1, .mew2]
             let choice = softPool[Int.random(in: 0..<softPool.count)]
             playOneShot(choice, rate: coatRate(), vary: 0.10, gain: 0.55, group: "wake", gap: 0.4)
         }
     }
 
-    /// Plays a guaranteed loud reminder meow (3-beat alarm sequence), even if regular cat sounds
-    /// are muted, volume is 0%, the cat is paused, or the audio engine was stopped while idle.
+    /// Plays a guaranteed loud reminder call (3-beat alarm sequence — meows for cat, woofs for Frenchie),
+    /// even if regular pet sounds are muted, volume is 0%, the pet is paused, or the audio engine was idle.
     func playReminderMeow(stepIndex: Int) {
         ensureStarted()
         guard isEngineStarted else { return }
 
-        let loudPool: [SoundID] = [.meow1, .meow2, .meow3, .meow4]
-        meowCursor = (meowCursor + 1) % loudPool.count
-        let chosen = loudPool[meowCursor]
+        let chosen: SoundID
+        let baseRate: Float
+        if species == .frenchie {
+            let loudPool: [SoundID] = [.woof1, .woof2, .woof3, .woof4]
+            woofCursor = (woofCursor + 1) % loudPool.count
+            chosen = loudPool[woofCursor]
+            baseRate = frenchieRate()
+        } else {
+            let loudPool: [SoundID] = [.meow1, .meow2, .meow3, .meow4]
+            meowCursor = (meowCursor + 1) % loudPool.count
+            chosen = loudPool[meowCursor]
+            baseRate = coatRate()
+        }
         guard let buf = buffer(for: chosen) else { return }
 
         let now = CACurrentMediaTime()
@@ -269,7 +318,7 @@ private final class AudioPlayback: @unchecked Sendable {
         let voice = oneShotVoices[nextVoiceIndex]
         nextVoiceIndex = (nextVoiceIndex + 1) % oneShotVoices.count
         voice.player.stop()
-        voice.varispeed.rate = min(max(coatRate() * stepMul, 0.65), 1.55)
+        voice.varispeed.rate = min(max(baseRate * stepMul, 0.65), 1.55)
         voice.player.volume = 1.0
         voice.player.scheduleBuffer(buf, at: nil, options: [], completionHandler: nil)
         voice.player.play()
@@ -333,9 +382,10 @@ private final class AudioPlayback: @unchecked Sendable {
 
         // 2. Continuous loop states (`mV.frame(O)`)
         let rate = coatRate()
-        setLoop(.purr, active: clip == .purrAndTurn, rate: rate, fadeIn: 0.35, fadeOut: 0.60)
+        let allowCatVocals = (species == .cat)
+        setLoop(.purr, active: allowCatVocals && clip == .purrAndTurn, rate: rate, fadeIn: 0.35, fadeOut: 0.60)
         setLoop(.roll, active: clip == .roll, rate: 1.0, fadeIn: 0.08, fadeOut: 0.12)
-        setLoop(.sleep, active: clip == .sleep && (now - sleepEnteredAt) < 14.0, rate: rate, fadeIn: 1.20, fadeOut: 1.60)
+        setLoop(.sleep, active: allowCatVocals && clip == .sleep && (now - sleepEnteredAt) < 14.0, rate: rate, fadeIn: 1.20, fadeOut: 1.60)
 
         advanceLoopFades(dt: dt)
 
@@ -384,6 +434,37 @@ private final class AudioPlayback: @unchecked Sendable {
         case .white: return 1.08
         case .gray: return 0.96
         }
+    }
+
+    private func frenchieRate() -> Float {
+        if let custom = customVoicePitch {
+            return min(max(custom, 0.78), 1.32)
+        }
+        switch frenchieCoat {
+        case .puppy: return 1.00
+        case .white: return 1.06
+        case .black: return 0.94
+        }
+    }
+
+    private func playWoof(loud: Bool) {
+        let loudPool: [SoundID] = [.woof1, .woof2, .woof3, .woof4]
+        let softPool: [SoundID] = [.yip1, .yip2]
+        let chosen: SoundID
+        if loud {
+            woofCursor = (woofCursor + 1 + Int.random(in: 0...1)) % loudPool.count
+            chosen = loudPool[woofCursor]
+        } else {
+            chosen = softPool[Int.random(in: 0..<softPool.count)]
+        }
+        playOneShot(
+            chosen,
+            rate: frenchieRate(),
+            vary: 0.08,
+            gain: loud ? 1.0 : 0.85,
+            group: "meow",
+            gap: loud ? 0.52 : 0.32
+        )
     }
 
     private func playMeow(loud: Bool) {
@@ -566,10 +647,11 @@ private final class AudioPlayback: @unchecked Sendable {
     // MARK: - Asset Loading & Loop Slicing
 
     private func resolveSoundURL(for id: SoundID) -> URL? {
-        if let appBundleURL = Bundle.main.url(forResource: id.rawValue, withExtension: "mp3", subdirectory: "Sounds") {
+        let ext = id.fileExtension
+        if let appBundleURL = Bundle.main.url(forResource: id.rawValue, withExtension: ext, subdirectory: "Sounds") {
             return appBundleURL
         }
-        if let swiftPMURL = Bundle.module.url(forResource: id.rawValue, withExtension: "mp3", subdirectory: "Sounds") {
+        if let swiftPMURL = Bundle.module.url(forResource: id.rawValue, withExtension: ext, subdirectory: "Sounds") {
             return swiftPMURL
         }
         return nil

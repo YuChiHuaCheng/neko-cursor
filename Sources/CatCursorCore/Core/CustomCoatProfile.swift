@@ -103,6 +103,11 @@ public struct CustomCatProfile: Codable, Equatable, Hashable, Sendable, Identifi
     public var stripeHex: String?
     public var whiteMarkings: WhiteMarkingSpec?
     public var patches: PatchMarkingSpec?
+    /// Optional species override (`"cat"` or `"frenchie"`). Missing values default to `.cat`.
+    public var species: String?
+    public var resolvedSpecies: PetSpecies {
+        species.flatMap(PetSpecies.init) ?? .cat
+    }
     /// Optional hair length override (`"short"` or `"long"`) for long-haired breeds (Ragdoll, Maine Coon, Persian).
     public var furLength: String?
     /// Optional CatProportion raw value.
@@ -129,6 +134,7 @@ public struct CustomCatProfile: Codable, Equatable, Hashable, Sendable, Identifi
         stripeHex: String? = nil,
         whiteMarkings: WhiteMarkingSpec? = nil,
         patches: PatchMarkingSpec? = nil,
+        species: String? = nil,
         furLength: String? = nil,
         proportion: String? = nil,
         faceShape: String? = nil,
@@ -148,6 +154,7 @@ public struct CustomCatProfile: Codable, Equatable, Hashable, Sendable, Identifi
         self.stripeHex = stripeHex
         self.whiteMarkings = whiteMarkings
         self.patches = patches
+        self.species = species
         self.furLength = furLength
         self.proportion = proportion
         self.faceShape = faceShape

@@ -455,4 +455,290 @@ final class CatCursorCoreTests: XCTestCase {
         }
         XCTAssertNotNil(ctx.makeImage())
     }
+
+    func testFrenchieRigHasShortTailAndRendersAllCoatsCleanly() {
+        let pose = CatAnimations.evaluate(clip: .sit, progress: 0.12)
+        let catRig = CatRigSolver.solve(pose, proportion: .classic, species: .cat)
+        let frenchieRig = CatRigSolver.solve(pose, proportion: .classic, species: .frenchie)
+
+        XCTAssertEqual(frenchieRig.tail.count, CatRigSpec.tailN + 1)
+        let catTailSpan = (catRig.tail.last! - catRig.tail.first!).length
+        let frenchieTailSpan = (frenchieRig.tail.last! - frenchieRig.tail.first!).length
+        XCTAssertLessThan(frenchieTailSpan, catTailSpan * 0.35, "Frenchie should have a short nub tail")
+
+        let size = 180
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: size,
+            height: size,
+            bitsPerComponent: 8,
+            bytesPerRow: size * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return XCTFail("Failed to allocate bitmap context")
+        }
+
+        for coat in FrenchieCoat.allCases {
+            for clip in [CatClip.sit, .walk, .run, .meow, .purrAndTurn, .sleep, .spinAndFall] {
+                let p = CatAnimations.evaluate(clip: clip, progress: 0.40)
+                ctx.clear(CGRect(x: 0, y: 0, width: size, height: size))
+                CatRenderer.draw(
+                    in: ctx,
+                    rect: CGRect(x: 0, y: 0, width: size, height: size),
+                    pose: p,
+                    yaw: -0.6,
+                    pixelsPerUnit: 56,
+                    options: CatRenderer.RenderOptions(species: .frenchie, frenchieCoat: coat)
+                )
+            }
+        }
+        XCTAssertNotNil(ctx.makeImage())
+    }
+
+    @MainActor
+    func testPuppySelectionPersistsAndKeepsCustomCatAvailable() {
+        let suite = "NekoCursor-puppy-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(suite + ".json")
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: file)
+        }
+        let cat = CustomCatProfile(id: "cat", name: "猫咪", furHex: "#555555")
+        CustomCoatStore.saveDocument(.init(activeCustomId: cat.id, profiles: [cat]), to: file)
+        let app = AppSettings(defaults: defaults, customCoatsURL: file)
+        app.isEnabled = false
+        app.selectBuiltInFrenchieCoat(.puppy)
+        let reopened = AppSettings(defaults: defaults, customCoatsURL: file)
+        XCTAssertEqual(reopened.species, .frenchie)
+        XCTAssertEqual(reopened.frenchieCoat, .puppy)
+        XCTAssertEqual(reopened.activeCoatDisplayName, "小法斗")
+        XCTAssertNil(reopened.activeCustomCoatID)
+        XCTAssertFalse(reopened.isEnabled)
+        reopened.selectCustomCoat(cat.id)
+        XCTAssertEqual(reopened.species, .cat)
+        XCTAssertEqual(reopened.activeCustomCoat?.id, cat.id)
+    }
+
+    func testPuppyRoundFaceAndCompactEarsAcrossProportions() {
+        for proportion in CatProportion.allCases {
+            let m = CatRigSpec.ProportionMetrics.metrics(for: proportion, species: .frenchie)
+            let skull = m.skullRadii(puppy: true)
+            XCTAssertGreaterThan(skull.1 / skull.0, 0.92)
+            XCTAssertLessThan(skull.1 / skull.0, 1.02)
+
+            func slice(_ t: Double) -> EarSlice {
+                CatRigSolver.earSlice(side: 1, ear: .init(), depth: t * m.earH,
+                    proportion: proportion, species: .frenchie, puppy: true)
+            }
+            let tip = slice(0)
+            XCTAssertGreaterThan(tip.y, skull.1 * 1.2)
+            XCTAssertLessThan(tip.y, skull.1 * 1.45)
+            let root = slice(1)
+            let tiltDegrees = atan2(tip.x - root.x, tip.y - root.y) * 180 / .pi
+            XCTAssertGreaterThan(tiltDegrees, 20)
+            XCTAssertLessThan(tiltDegrees, 28)
+            XCTAssertLessThan(tip.x, skull.0 * 1.02)
+            for i in 0...10 {
+                XCTAssertLessThan(slice(Double(i) / 10).hw, skull.0 * 0.30)
+            }
+        }
+    }
+
+    @MainActor
+    func testFrenchieCoatsAndSavedSelections() {
+        XCTAssertEqual(FrenchieCoat.allCases, [.puppy, .white, .black])
+        XCTAssertEqual(FrenchieCoat.allCases.map { $0.next }, [.white, .black, .puppy])
+        let suite = "NekoCursor-frenchie-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(suite + ".json")
+        let oldCoats: [String: FrenchieCoat] = [
+            "cream": .white, "pied": .white, "brindle": .black, "black": .black, "fawn": .puppy
+        ]
+        for (old, expected) in oldCoats {
+            defaults.set(old, forKey: "catcursor.frenchieCoat")
+            let app = AppSettings(defaults: defaults, customCoatsURL: file)
+            XCTAssertEqual(app.frenchieCoat, expected)
+            XCTAssertEqual(defaults.string(forKey: "catcursor.frenchieCoat"), expected.rawValue)
+        }
+        for coat in FrenchieCoat.allCases {
+            let app = AppSettings(defaults: defaults, customCoatsURL: file)
+            app.selectBuiltInFrenchieCoat(coat)
+            let reopened = AppSettings(defaults: defaults, customCoatsURL: file)
+            XCTAssertEqual(reopened.species, .frenchie)
+            XCTAssertEqual(reopened.frenchieCoat, coat)
+        }
+    }
+
+    func testAllBuiltInFrenchiesUseTheSamePoseAndOutline() throws {
+        let size = 180
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: size, height: size, bitsPerComponent: 8,
+            bytesPerRow: size * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+        let pixels = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
+        let rect = CGRect(x: 0, y: 0, width: size, height: size)
+        for clip in CatClip.allCases {
+            let pose = CatAnimations.evaluate(clip: clip, progress: 0.35, yaw: 0.7)
+            var outlines = Set<Data>()
+            var colors = Set<Data>()
+            for coat in FrenchieCoat.allCases {
+                ctx.clear(rect)
+                CatRenderer.draw(in: ctx, rect: rect, pose: pose, yaw: 0.7, pixelsPerUnit: 65,
+                    options: .init(species: .frenchie, frenchieCoat: coat, proportion: .round, showShadow: false))
+                let alpha = stride(from: 3, to: size * size * 4, by: 4).map { pixels[$0] }
+                outlines.insert(Data(alpha))
+                colors.insert(Data(bytes: pixels, count: size * size * 4))
+            }
+            XCTAssertEqual(outlines.count, 1, clip.rawValue)
+            XCTAssertEqual(colors.count, 3, clip.rawValue)
+        }
+    }
+
+    func testOnlySeatedPuppyTurnsTowardViewerOnDesktop() {
+        let machine = CatStateMachine(initialPosition: CGPoint(x: 400, y: 300))
+        machine.config.species = .frenchie
+        machine.config.idleSleepEnabled = false
+        let dogs = FrenchieCoat.allCases.map { CatRenderer.RenderOptions(species: .frenchie, frenchieCoat: $0) }
+        let cat = CatRenderer.RenderOptions(species: .cat)
+        var settled = false
+        for _ in 0..<240 {
+            let frame = machine.tick(dt: 1.0 / 60)
+            XCTAssertEqual(cat.desktopYaw(for: frame), frame.yaw)
+            for dog in dogs {
+                if frame.pose.seatedWeight == 0 {
+                    XCTAssertEqual(dog.desktopYaw(for: frame), frame.yaw)
+                } else if frame.pose.seatedWeight == 1 {
+                    XCTAssertEqual(frame.clip, .sit)
+                    XCTAssertEqual(dog.desktopYaw(for: frame), 0)
+                    settled = true
+                }
+            }
+        }
+        XCTAssertTrue(settled)
+    }
+
+    func testSeatedPuppyStickerEarsPawsTailAndBlink() throws {
+        let width = 600
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: width, height: width, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+        let pixels = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
+        let bounds = CGRect(x: 0, y: 0, width: width, height: width)
+        func render(_ yaw: Double, _ phase: Double = 0) {
+            ctx.clear(bounds)
+            CatRenderer.draw(in: ctx, rect: bounds, pose: CatAnimations.evaluate(clip: .sit, progress: phase),
+                yaw: yaw, pixelsPerUnit: 270, options: .init(species: .frenchie, frenchieCoat: .puppy,
+                    proportion: .round, face: .round, showShadow: false))
+        }
+        // Local coordinates measured from the center of the ground plane.
+        func red(_ x: Int, _ y: Int) -> UInt8 { pixels[((451 + y) * width + 300 + x) * 4] }
+        render(0)
+        for sign in [-1, 1] {
+            XCTAssertGreaterThan(red(116 * sign, -379), 240) // cream inside the splayed ears
+            XCTAssertLessThan(red(67 * sign, -247), 70)      // dark pupils
+            XCTAssertGreaterThan(red(62 * sign, 6), 210)     // front paws
+        }
+        XCTAssertLessThan(red(0, -422), 10) // space between ears
+        render(0, 0.4)
+        XCTAssertGreaterThan(red(67, -260), 170)
+        render(.pi / 2)
+        XCTAssertGreaterThan(red(-186, -67), 170) // tail
+        XCTAssertLessThan(red(180, -247), 80)     // nose
+        render(.pi)
+        XCTAssertGreaterThan(red(0, -247), 210) // uninterrupted back of head
+        XCTAssertGreaterThan(red(113, -49), 210)
+    }
+
+    func testPuppyStickerPersistsThroughClipsAndStandUp() throws {
+        let size = 240
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: size, height: size,
+            bitsPerComponent: 8, bytesPerRow: size * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+        let pixels = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
+        let rect = CGRect(x: 0, y: 0, width: size, height: size)
+        let options = CatRenderer.RenderOptions(species: .frenchie, frenchieCoat: .puppy,
+                                                 proportion: .round, face: .round, showShadow: false)
+        // Compare the distinctive ear lining, short muzzle and nose in a common view.
+        func check(_ pose: CatPose, _ label: String, yaw: Double = 0) {
+            ctx.clear(rect)
+            CatRenderer.draw(in: ctx, rect: rect, pose: pose, yaw: yaw,
+                             pixelsPerUnit: 95, options: options)
+            var ear = 0, muzzle = 0, nose = 0
+            for k in stride(from: 0, to: size * size * 4, by: 4) where pixels[k+3] == 255 {
+                switch (pixels[k], pixels[k+1], pixels[k+2]) {
+                case (246...250, 228...232, 204...208): ear += 1
+                case (146...150, 97...101, 59...63): muzzle += 1
+                case (50...54, 35...39, 26...30): nose += 1
+                default: break
+                }
+            }
+            XCTAssertGreaterThan(ear, 80, label)
+            XCTAssertGreaterThan(muzzle, 100, label)
+            XCTAssertGreaterThan(nose, 12, label)
+        }
+        for clip in CatClip.allCases {
+            let pose = CatAnimations.evaluate(clip: clip, progress: 0.35, yaw: 0)
+            check(pose, clip.rawValue, yaw: -pose.root.yaw - pose.head.yaw + 0.47 * pose.seatedWeight)
+        }
+        let sit = CatAnimations.evaluate(clip: .sit, progress: 0)
+        for gait in [CatClip.walk, .run] {
+            var pawFrames = Set<Data>()
+            for i in 0..<12 {
+                let phase = Double(i) / 12
+                let pose = CatAnimations.evaluate(clip: gait, progress: phase)
+                for yaw in [Double.pi / 2, -Double.pi / 2, 0] {
+                    check(pose, gait.rawValue, yaw: yaw)
+                    if yaw == .pi / 2 {
+                        // The feet must still stride below the belly in profile.
+                        let ground = Int(rect.midY + 95 * CatProjection.renderAnchorYFactor)
+                        pawFrames.insert(Data(bytes: pixels + (ground - 6) * size * 4, count: 12 * size * 4))
+                    }
+                }
+                check(CatPose.lerp(sit, pose, t: phase), gait.rawValue)
+            }
+            XCTAssertGreaterThan(pawFrames.count, 6, gait.rawValue)
+        }
+    }
+
+    func testPuppyMuzzleVisibleInProfileAndHiddenFromBehind() throws {
+        let side = 192
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: side, height: side,
+            bitsPerComponent: 8, bytesPerRow: side * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+        let rect = CGRect(x: 0, y: 0, width: side, height: side)
+        let pixels = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
+        for yaw in [0.0, .pi / 2, -.pi / 2, .pi] {
+            ctx.clear(rect)
+            CatRenderer.draw(in: ctx, rect: rect, pose: CatAnimations.evaluate(clip: .sit, progress: 0),
+                yaw: yaw, pixelsPerUnit: 72, options: .init(species: .frenchie, frenchieCoat: .puppy,
+                proportion: .round, showShadow: false))
+            var muzzle = 0, fur = 0
+            for k in stride(from: 0, to: side * side * 4, by: 4) where pixels[k + 3] == 255 {
+                if abs(Int(pixels[k]) - 148) < 3 && abs(Int(pixels[k + 1]) - 98) < 3 { muzzle += 1 }
+                if abs(Int(pixels[k]) - 228) < 3 && abs(Int(pixels[k + 1]) - 156) < 3 { fur += 1 }
+            }
+            XCTAssertGreaterThan(fur, 500)
+            if yaw == .pi { XCTAssertEqual(muzzle, 0) }
+            else { XCTAssertGreaterThan(muzzle, 30) }
+        }
+    }
+
+    func testFrenchieStateMachineSkipsCatLoafAndGrooming() {
+        let sm = CatStateMachine(initialPosition: CGPoint(x: 300, y: 300))
+        sm.config.species = .frenchie
+        sm.config.personality = .lively
+        sm.config.idleSleepEnabled = true
+        // Let Frenchie settle and idle for 6 seconds; should sit/drowsy-sit, never cat loaf/wash/lick
+        var seenClips: Set<CatClip> = []
+        for _ in 0..<(6 * 60) {
+            let snap = sm.tick(dt: 1.0 / 60.0)
+            seenClips.insert(snap.clip)
+        }
+        XCTAssertFalse(seenClips.contains(.loaf), "Frenchie should skip cat-only loaf clip")
+        XCTAssertFalse(seenClips.contains(.wash), "Frenchie should skip cat-only face wash clip")
+        XCTAssertFalse(seenClips.contains(.lick), "Frenchie should skip cat-only paw lick clip")
+    }
 }

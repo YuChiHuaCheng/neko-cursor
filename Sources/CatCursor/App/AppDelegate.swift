@@ -157,6 +157,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     private var nextReminderMeowAt: CFTimeInterval = 0
     private var lastCatDrawTimestamp: CFTimeInterval = 0
     private var lastSyncedEnabled: Bool?
+    private var lastSyncedSpecies: PetSpecies?
     private var lastSyncedHideSystemCursor: Bool?
     private var latencyActivity: NSObjectProtocol?
     private var cancellables: Set<AnyCancellable> = []
@@ -200,8 +201,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     private func setupMenuBar() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
-            button.image = MenuBarIconRenderer.makeMenuBarTemplateIcon(isPaused: !settings.isEnabled)
-            button.toolTip = "NekoCursor 1.3"
+            button.image = MenuBarIconRenderer.makeMenuBarTemplateIcon(isPaused: !settings.isEnabled, species: settings.species)
+            button.toolTip = "NekoCursor 1.4"
             button.action = #selector(togglePopover(_:))
             button.target = self
         }
@@ -382,7 +383,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
 
     private func syncSettingsToSubsystems() {
+        soundEngine.species = settings.species
         soundEngine.coat = settings.coat
+        soundEngine.frenchieCoat = settings.frenchieCoat
         soundEngine.customVoicePitch = settings.activeCustomCoat.map { Float($0.voicePitch) }
         soundEngine.enabled = settings.soundEnabled
         soundEngine.masterVolume = Float(settings.soundVolume)
@@ -392,15 +395,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             reactToScroll: settings.reactToScroll,
             idleSleepEnabled: settings.idleSleepEnabled
         )
+        stateMachine.config.species = settings.species
         stateMachine.config.personality = settings.personality
         stateMachine.config.proportion = settings.proportion
         let enabledChanged = lastSyncedEnabled != settings.isEnabled
+        let speciesChanged = lastSyncedSpecies != settings.species
         let hideCursorChanged = lastSyncedHideSystemCursor != settings.hideSystemCursor
         lastSyncedEnabled = settings.isEnabled
+        lastSyncedSpecies = settings.species
         lastSyncedHideSystemCursor = settings.hideSystemCursor
 
-        if enabledChanged {
-            statusItem?.button?.image = MenuBarIconRenderer.makeMenuBarTemplateIcon(isPaused: !settings.isEnabled)
+        if enabledChanged || speciesChanged {
+            statusItem?.button?.image = MenuBarIconRenderer.makeMenuBarTemplateIcon(isPaused: !settings.isEnabled, species: settings.species)
         }
         if enabledChanged || hideCursorChanged {
             if settings.isEnabled {

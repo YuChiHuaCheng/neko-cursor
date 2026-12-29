@@ -184,6 +184,7 @@ public struct CatPose: Equatable, Sendable {
         }
     }
 
+    public var seatedWeight: Double
     public var root: Root
     public var pelvis: TorsoJoint
     public var chest: TorsoJoint
@@ -202,6 +203,7 @@ public struct CatPose: Equatable, Sendable {
     public var fx: CatFXState
 
     public init(
+        seatedWeight: Double = 0,
         root: Root = Root(),
         pelvis: TorsoJoint = TorsoJoint(x: 0, y: 25, z: -15, roll: 0),
         chest: TorsoJoint = TorsoJoint(x: 0, y: 27, z: 13, roll: 0),
@@ -219,6 +221,7 @@ public struct CatPose: Equatable, Sendable {
         shadow: Shadow = Shadow(),
         fx: CatFXState = CatFXState()
     ) {
+        self.seatedWeight = seatedWeight
         self.root = root
         self.pelvis = pelvis
         self.chest = chest
@@ -283,6 +286,7 @@ public struct CatPose: Equatable, Sendable {
         @inline(__always) func mixA(_ x: Double, _ y: Double) -> Double { x + wrap(y - x) * t }
 
         return CatPose(
+            seatedWeight: mix(a.seatedWeight, b.seatedWeight),
             root: Root(
                 x: mix(a.root.x, b.root.x),
                 y: mix(a.root.y, b.root.y),
@@ -458,7 +462,48 @@ public enum CatRigSpec {
         public let spineCompact: Double
         public let headDrop: Double
 
-        public static func metrics(for proportion: CatProportion) -> ProportionMetrics {
+        // Use one continuous dome from forehead to chin. Keep the ear and
+        // muzzle dimensions independent so they don't grow with the skull.
+        func skullRadii(puppy: Bool) -> (Double, Double, Double) {
+            guard puppy else { return skull }
+            return (skull.0 * 1.10, skull.0 * 1.045, skull.2 * 1.10)
+        }
+
+        public static func metrics(for proportion: CatProportion, species: PetSpecies = .cat) -> ProportionMetrics {
+            if species == .frenchie {
+                // Q-version chibi die-cut sticker proportions:
+                // Big plump wide-cheeked head, tall-oval Frenchie tulip bat ears (neither skinny bunny nor round bear!),
+                // wide-set eyes framing a big plump 3-lobed peanut muzzle cloud, distinct stubby paws & cute round butt nub!
+                switch proportion {
+                case .slim:
+                    return ProportionMetrics(
+                        skull: (36.2, 30.8, 27.4),
+                        earTipX: 25.6, earTipY: 54.0, earH: 35.5, earTipRadius: 12.2, earMelt: 1.8,
+                        bodyScale: 0.86, neckScale: 0.94, legScale: 0.96, pawScale: 1.12,
+                        tailR0: 5.2, tailR1: 4.8,
+                        eyeR: 6.0, eyeAz: 0.62, eyeEl: 0.16,
+                        verticalCompact: 0.90, spineCompact: 0.78, headDrop: 2.8
+                    )
+                case .classic:
+                    return ProportionMetrics(
+                        skull: (38.6, 32.4, 28.8),
+                        earTipX: 27.2, earTipY: 56.0, earH: 36.8, earTipRadius: 13.0, earMelt: 1.9,
+                        bodyScale: 0.92, neckScale: 1.00, legScale: 1.02, pawScale: 1.18,
+                        tailR0: 5.6, tailR1: 5.2,
+                        eyeR: 6.3, eyeAz: 0.62, eyeEl: 0.16,
+                        verticalCompact: 0.88, spineCompact: 0.76, headDrop: 3.4
+                    )
+                case .round:
+                    return ProportionMetrics(
+                        skull: (40.4, 33.8, 30.0),
+                        earTipX: 28.4, earTipY: 57.2, earH: 37.6, earTipRadius: 13.6, earMelt: 2.1,
+                        bodyScale: 1.00, neckScale: 1.08, legScale: 1.08, pawScale: 1.24,
+                        tailR0: 6.0, tailR1: 5.5,
+                        eyeR: 6.5, eyeAz: 0.62, eyeEl: 0.15,
+                        verticalCompact: 0.85, spineCompact: 0.73, headDrop: 4.0
+                    )
+                }
+            }
             switch proportion {
             case .classic:
                 return ProportionMetrics(
@@ -629,9 +674,19 @@ public struct SolvedCatRig: Sendable {
     }
 
     @inline(__always)
-    public static func tailRadius(_ index: Double, proportion: CatProportion = .classic, furLength: CatFurLength = .short) -> Double {
-        let m = CatRigSpec.ProportionMetrics.metrics(for: proportion)
+    public static func tailRadius(
+        _ index: Double,
+        proportion: CatProportion = .classic,
+        furLength: CatFurLength = .short,
+        species: PetSpecies = .cat
+    ) -> Double {
+        let m = CatRigSpec.ProportionMetrics.metrics(for: proportion, species: species)
         let f = index / Double(CatRigSpec.tailN)
+        if species == .frenchie {
+            // Short teardrop screw-tail nub
+            let u = pow(f, 0.75)
+            return m.tailR0 + (m.tailR1 - m.tailR0) * u
+        }
         if furLength == .long {
             // Luxurious bottle-brush / plume long-hair tail (Ragdoll / Persian / Maine Coon!):
             // Starts plush at base, swells into a big fluffy feather-duster plume through the mid-body,
@@ -665,25 +720,69 @@ public enum CatRigSolver {
         a + (b - a) * t
     }
 
-    /// Ear profile curve (`eq` and `CA` in `rig.js`), parameterized for `classic` vs `round` proportions.
-    public static func earSlice(side: Double, ear: CatPose.Ear, depth y: Double, proportion: CatProportion = .classic) -> EarSlice {
-        let m = CatRigSpec.ProportionMetrics.metrics(for: proportion)
+    /// Ear profile curve (`eq` and `CA` in `rig.js`), parameterized for cat proportions and Frenchie bat ears.
+    public static func earSlice(
+        side: Double,
+        ear: CatPose.Ear,
+        depth y: Double,
+        proportion: CatProportion = .classic,
+        species: PetSpecies = .cat,
+        puppy: Bool = false
+    ) -> EarSlice {
+        let m = CatRigSpec.ProportionMetrics.metrics(for: proportion, species: species)
         let span = max(16.0, m.earH * 1.36)
-        @inline(__always) func curve(_ e: Double, _ r: Double, _ p: Double) -> Double {
-            r * pow(1.0 - pow(1.0 - min(e / span, 1.0), p), 0.86)
-        }
-        let tipBase = m.earTipRadius
-        let fo = tipBase + curve(y, 10.4, 1.9)
-        let fi = tipBase + curve(y, 12.5, 1.6)
-        let fth = tipBase + curve(y, 9.5, 1.5)
         let k = smooth(-span, -10.0, -y)
 
-        let ax = m.earTipX + (fo - fi) * 0.5
-        let ay = m.earTipY - y
-        let az = CatRigSpec.earTipZ + 0.06 * y
-        let g = 15.0, e = 13.0, s = -2.0
-        let pitchAng = -ear.pitch * k
-        let splayAng = -ear.splay * k
+        let ax: Double
+        let ay: Double
+        let az: Double
+        let hw: Double
+        let fth: Double
+
+        if species == .frenchie {
+            // Iconic Frenchie tall-oval tulip bat ears: gracefully rounded oval tip (NOT round bear bulb, NOT skinny bunny!),
+            // widening smoothly into a broad plush bat-ear blade with a gentle taper at the skull join.
+            let u = clamp(y / max(1.0, m.earH), 0.0, 1.0)
+            let dome = u < 0.30 ? max(0.0, 1.0 - pow(1.0 - u / 0.30, 2.0)).squareRoot() : 1.0
+            let tulipProfile = u < 0.62 ? (0.84 + 0.34 * pow(u / 0.62, 0.85)) : (1.18 - 0.18 * ((u - 0.62) / 0.38))
+            let halfWidth = 2.2 + m.earTipRadius * dome * tulipProfile
+            let thickness = 3.2 + 4.4 * dome * (0.76 + 0.38 * u)
+
+            az = -3.8 + 0.08 * y
+            if puppy {
+                // Fan the tips out from fixed roots, keeping the compact ear width.
+                let reach = m.earH * (1 - u)
+                ax = m.earTipX - 2 * u + (0.24 + 0.36 * u) * reach
+                ay = m.earTipY - 1 - 0.92 * y + 0.085 * reach
+                let cap = sqrt(1 - pow(max(0, 1 - u / 0.50), 2))
+                hw = 1.5 + m.earTipRadius * 0.81 * cap * (1 - 0.32 * smooth(0.58, 1, u))
+                fth = thickness * 1.16
+            } else {
+                ax = m.earTipX - 2.8 * u
+                ay = m.earTipY - y
+                hw = halfWidth
+                fth = thickness
+            }
+        } else {
+            @inline(__always) func curve(_ e: Double, _ r: Double, _ p: Double) -> Double {
+                r * pow(1.0 - pow(1.0 - min(e / span, 1.0), p), 0.86)
+            }
+            let tipBase = m.earTipRadius
+            let fo = tipBase + curve(y, 10.4, 1.9)
+            let fi = tipBase + curve(y, 12.5, 1.6)
+            fth = tipBase + curve(y, 9.5, 1.5)
+            ax = m.earTipX + (fo - fi) * 0.5
+            ay = m.earTipY - y
+            az = CatRigSpec.earTipZ + 0.06 * y
+            hw = (fo + fi) * 0.5
+        }
+
+        let g = species == .frenchie ? 24.8 : 15.0
+        let e = species == .frenchie ? 18.0 : 13.0
+        let s = species == .frenchie ? -3.2 : -2.0
+        let pitchAng = -ear.pitch * k + (species == .frenchie ? -0.02 * k : 0.0)
+        let restingSplay = species == .frenchie ? (puppy ? 0.145 : 0.20) : 0.0
+        let splayAng = -restingSplay - ear.splay * k
 
         var w = ax - g
         var t = ay - e
@@ -703,7 +802,7 @@ public enum CatRigSolver {
             x: side * (g + w),
             y: e + t,
             z: s + ma,
-            hw: (fo + fi) * 0.5,
+            hw: hw,
             th: fth,
             a: pitchAng,
             b: side * splayAng
@@ -760,17 +859,53 @@ public enum CatRigSolver {
         )
     }
 
-    /// Solves the complete articulated 3D skeleton for `pose` (`fA` in `rig.js`), with optional chubby proportion compacting.
-    public static func solve(_ rawPose: CatPose, proportion: CatProportion = .classic, face: CatFace = .natural) -> SolvedCatRig {
+    /// Solves the complete articulated 3D skeleton for `pose` (`fA` in `rig.js`), with optional chubby proportion & species compacting.
+    public static func solve(
+        _ rawPose: CatPose,
+        proportion: CatProportion = .classic,
+        face: CatFace = .natural,
+        species: PetSpecies = .cat,
+        puppy: Bool = false
+    ) -> SolvedCatRig {
         var pose = rawPose
-        let m = CatRigSpec.ProportionMetrics.metrics(for: proportion)
-        if proportion != .classic {
+        let m = CatRigSpec.ProportionMetrics.metrics(for: proportion, species: species)
+        let isPuppy = species == .frenchie && puppy
+        if isPuppy {
+            // Blend out the cat's seated head tilt and wrapped tail as the chest rises.
+            // The weight varies continuously through the sit/stand transition.
+            let sit = smooth(7, 18, pose.chest.y - pose.pelvis.y)
+            // Keep the short legs readable below the chest in walking poses.
+            let stand = (1 - sit) * smooth(15, 26, min(pose.chest.y, pose.pelvis.y))
+            pose.pelvis.y += 4 * stand
+            pose.chest.y += 5 * stand
+            pose.head.y += 5 * stand
+            let profile = sin(pose.root.yaw)
+            pose.head.yaw -= (0.47 + 0.46 * profile) * sit
+            pose.head.roll -= (0.15 + 0.235 * profile) * sit
+            pose.head.pitch -= (0.15 - 0.19 * profile * profile) * sit
+            pose.head.y += 16 * sit
+            pose.head.z += 14 * sit
+            pose.chest.z += sit
+            pose.pelvis.z -= 5 * sit
+            pose.pelvis.y += 3 * sit
+            pose.legFL.x += 2.8 * sit
+            pose.legFR.x -= 2.8 * sit
+            pose.legFL.z += 12 * sit
+            pose.legFR.z += 12 * sit
+            pose.legBL.x += 4.9 * sit
+            pose.legBR.x -= 4.9 * sit
+            pose.legBL.z -= 9 * sit
+            pose.legBR.z -= 9 * sit
+            pose.tail.side *= 0.12
+            pose.tail.curlSide *= 0.14
+        }
+        if proportion != .classic || species == .frenchie {
             pose.pelvis.y = pose.root.y + (pose.pelvis.y - pose.root.y) * m.verticalCompact
             pose.chest.y  = pose.root.y + (pose.chest.y  - pose.root.y) * m.verticalCompact
             pose.head.y   = pose.root.y + max(13.5, (pose.head.y - pose.root.y) * m.verticalCompact - m.headDrop * smooth(18.0, 38.0, pose.head.y - pose.root.y))
             pose.pelvis.z *= m.spineCompact
             pose.chest.z  *= m.spineCompact
-            pose.head.z *= proportion == .slim ? 1 : 0.94
+            pose.head.z *= (species == .frenchie) ? 0.80 : (proportion == .slim ? 1 : 0.94)
         }
         var frame = CatRootFrame(root: pose.root)
         let fPelvis = Vec3(pose.pelvis.x, pose.pelvis.y, pose.pelvis.z)
@@ -816,20 +951,29 @@ public enum CatRigSolver {
             return Vec3(pa * cy + nq * sy, dq, -pa * sy + nq * cy)
         }
 
-        let uHead = CatRigSpec.headScale
+        let uHead = CatRigSpec.headScale * (isPuppy ? 0.81 : 1.0)
         // Apply the same local basis to the skull, ears, markings and eye projections.
         let faceRadii: (Double, Double, Double)
-        switch face {
-        case .natural: faceRadii = m.skull
-        case .pointed: faceRadii = (24.5, 22.5, 23)
-        case .round: faceRadii = (30, 25, 24)
-        case .bun: faceRadii = (35, 23, 25)
+        if species == .frenchie {
+            switch face {
+            case .natural: faceRadii = m.skull
+            case .pointed: faceRadii = (m.skull.0 * 0.92, m.skull.1 * 0.98, m.skull.2 * 1.02)
+            case .round:   faceRadii = (m.skull.0 * 1.04, m.skull.1 * 1.04, m.skull.2 * 1.02)
+            case .bun:     faceRadii = (m.skull.0 * 1.12, m.skull.1 * 0.98, m.skull.2 * 1.04)
+            }
+        } else {
+            switch face {
+            case .natural: faceRadii = m.skull
+            case .pointed: faceRadii = (24.5, 22.5, 23)
+            case .round: faceRadii = (30, 25, 24)
+            case .bun: faceRadii = (35, 23, 25)
+            }
         }
         let axisX = frame.vec(headRot(uHead * faceRadii.0 / m.skull.0, 0, 0))
         let axisY = frame.vec(headRot(0, uHead * faceRadii.1 / m.skull.1, 0))
         let axisZ = frame.vec(headRot(0, 0, uHead * faceRadii.2 / m.skull.2))
         var headPos = frame.pt(fChest.lerped(to: Vec3(h.x, h.y, h.z), t: CatRigSpec.headPull))
-        let sk = m.skull
+        let sk = m.skullRadii(puppy: isPuppy)
         let skullHalfHeight = hypot(hypot(axisX.y * sk.0, axisY.y * sk.1), axisZ.y * sk.2)
         headPos.y += max(0.0, skullHalfHeight - (headPos.y - pose.root.y))
 
@@ -843,10 +987,16 @@ public enum CatRigSolver {
         }
 
         // Solve 4 articulated legs
-        func solveLeg(side: Double, isFront: Bool, target: CatPose.LegTarget) -> SolvedLeg {
+        func solveLeg(side: Double, isFront: Bool, target rawTarget: CatPose.LegTarget) -> SolvedLeg {
+            var target = rawTarget
+            if species == .frenchie {
+                // Sturdy barrel-chested bulldog stance (slightly wider front legs, compact z span)
+                target.x *= isFront ? 1.18 : 1.08
+                target.z *= m.spineCompact
+            }
             let hipLocal = isFront
-                ? torsoOffset(fChest, side: side, width: 8.6, drop: 5.0 + 1.0 * upFactor, forward: 1.0 + 9.5 * upFactor, roll: pose.chest.roll)
-                : torsoOffset(fPelvis, side: side, width: 9.2 + 2.0 * upFactor, drop: 5.0 - 4.0 * upFactor, forward: 2.5 * upFactor, roll: pose.pelvis.roll)
+                ? torsoOffset(fChest, side: side, width: species == .frenchie ? 11.2 : 8.6, drop: 5.0 + 1.0 * upFactor, forward: 1.0 + 9.5 * upFactor, roll: pose.chest.roll)
+                : torsoOffset(fPelvis, side: side, width: (species == .frenchie ? 10.4 : 9.2) + 2.0 * upFactor, drop: 5.0 - 4.0 * upFactor, forward: 2.5 * upFactor, roll: pose.pelvis.roll)
             let liftFactor = smooth(4.0, 16.0, target.y)
             let curlVal = clamp(target.curl, 0.0, 1.0)
             let baseFootDir = (Vec3(0.1 * side, 0, 1) + fwd * 0.6).normalized()
@@ -887,17 +1037,34 @@ public enum CatRigSolver {
         let legBL = solveLeg(side: 1, isFront: false, target: pose.legBL)
         let legBR = solveLeg(side: -1, isFront: false, target: pose.legBR)
 
-        // Solve 12-segment ground-colliding tail
-        let tailP = pose.tail
+        // Solve 12-segment ground-colliding tail (or short stubby Frenchie screw-tail nub)
+        var tailP = pose.tail
         let tailN = CatRigSpec.tailN
-        let segLen = CatRigSpec.tailLen / Double(tailN)
+        let tailLength: Double
+        if species == .frenchie {
+            // Iconic cute plump little rounded chibi butt nub sticking cleanly out of BOTH sitting & standing silhouettes!
+            tailLength = isPuppy ? 5.4 : 7.4 + 2.4 * upFactor
+            tailP.lift = 0.26 + (tailP.lift - 0.61) * 0.12
+            tailP.curlUp = -0.04 + tailP.curlUp * 0.08
+            tailP.wave *= 0.22
+        } else {
+            tailLength = CatRigSpec.tailLen
+        }
+        let segLen = tailLength / Double(tailN)
 
         var tTan = Vec3(-fwd.x * cos(tailP.lift), sin(tailP.lift), -fwd.z * cos(tailP.lift))
         var tUp = Vec3(fwd.x * sin(tailP.lift), cos(tailP.lift), fwd.z * sin(tailP.lift))
         tTan = tTan.rotated(around: Vec3(0, 1, 0), by: -tailP.side)
         tUp = tUp.rotated(around: Vec3(0, 1, 0), by: -tailP.side)
 
-        let tailBaseLocal = fPelvis + spineDir * (-9.0 - 1.0 * upFactor) + fwd * (-3.0 - 7.0 * upFactor) + backVec * (3.0 * (1.0 - upFactor))
+        let tailBaseLocal: Vec3
+        if isPuppy {
+            tailBaseLocal = fPelvis - fwd * (14 + 5 * upFactor) + Vec3(0, 5 * upFactor, 0)
+        } else if species == .frenchie {
+            tailBaseLocal = fPelvis + spineDir * (-7.4 - 1.2 * upFactor) + fwd * (-4.8 - 6.8 * upFactor) + backVec * (4.6 * (1.0 - upFactor) + 2.6)
+        } else {
+            tailBaseLocal = fPelvis + spineDir * (-9.0 - 1.0 * upFactor) + fwd * (-3.0 - 7.0 * upFactor) + backVec * (3.0 * (1.0 - upFactor))
+        }
         tTan = frame.dir(tTan)
         tUp = frame.dir(tUp)
 
@@ -907,7 +1074,7 @@ public enum CatRigSolver {
         let rootY = pose.root.y
         let groundWeight = clamp(tailP.ground, 0.0, 1.0)
         if groundWeight > 0 {
-            p0.y = max(p0.y, mix(p0.y, rootY + SolvedCatRig.tailRadius(0), groundWeight))
+            p0.y = max(p0.y, mix(p0.y, rootY + SolvedCatRig.tailRadius(0, proportion: proportion, species: species), groundWeight))
         }
         tailPts.append(p0)
 
@@ -935,7 +1102,7 @@ public enum CatRigSolver {
 
             let prevPt = tailPts[idx - 1]
             var nextPt = prevPt + tTan * segLen
-            let floorY = rootY + SolvedCatRig.tailRadius(Double(idx))
+            let floorY = rootY + SolvedCatRig.tailRadius(Double(idx), proportion: proportion, species: species)
 
             if groundWeight > 0 && nextPt.y < floorY {
                 let rawPt = nextPt
@@ -985,8 +1152,8 @@ public enum CatRigSolver {
         let neckW = neckCtlW.lerped(to: headPos, t: 0.45)
 
         func solveEar(side: Double, ear: CatPose.Ear) -> SolvedEar {
-            let tipS = earSlice(side: side, ear: ear, depth: 0, proportion: proportion)
-            let baseS = earSlice(side: side, ear: ear, depth: m.earH, proportion: proportion)
+            let tipS = earSlice(side: side, ear: ear, depth: 0, proportion: proportion, species: species, puppy: isPuppy)
+            let baseS = earSlice(side: side, ear: ear, depth: m.earH, proportion: proportion, species: species, puppy: isPuppy)
             return SolvedEar(
                 base: hp(baseS.x, baseS.y, baseS.z),
                 tip: hp(tipS.x, tipS.y, tipS.z)

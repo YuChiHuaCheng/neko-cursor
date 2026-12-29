@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO="YuChiHuaCheng/neko-cursor"
-VERSION="${CATCURSOR_VERSION:-1.3.0}"
+VERSION="${CATCURSOR_VERSION:-1.4.0}"
 DMG_NAME="NekoCursor-v${VERSION}-macOS-universal.dmg"
 DOWNLOAD_URL="https://github.com/${REPO}/releases/download/v${VERSION}/${DMG_NAME}"
 APP_BUNDLE="NekoCursor.app"

@@ -33,7 +33,9 @@ public enum CatAnimations {
         case .run:
             return evalRun(t)
         case .sit:
-            return evalSit(t)
+            var seated = evalSit(t)
+            seated.seatedWeight = 1
+            return seated
         case .loaf:
             return evalLoaf(t)
         case .loading:
@@ -599,6 +601,7 @@ public enum CatAnimations {
 
     private static func evalLoading(_ q: Double) -> CatPose {
         var v = sitBase
+        v.seatedWeight = 1
         let c = 0.5 - 0.5 * cosTau(2.0 * q)
         v.chest.y += 0.8 * c
         v.head.y += 1.3 * (0.5 - 0.5 * cosTau(2.0 * q - 0.08))

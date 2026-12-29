@@ -13,9 +13,11 @@ public enum CatTheme {
     public static let amber = Color(red: 0.914, green: 0.710, blue: 0.227)      // #e9b53a
 }
 
-/// Live CoreGraphics cat portrait view embedded inside SwiftUI coat swatches and cards.
+/// Live CoreGraphics cat/frenchie portrait view embedded inside SwiftUI coat swatches and cards.
 public struct CatMiniPreview: NSViewRepresentable {
+    public var species: PetSpecies = .cat
     public var coat: CatCoat
+    public var frenchieCoat: FrenchieCoat = .puppy
     public var customCoat: CustomCatProfile?
     public var face: CatFace = .natural
     public var proportion: CatProportion
@@ -29,7 +31,9 @@ public struct CatMiniPreview: NSViewRepresentable {
     public var activeDirection: Int?
 
     public init(
+        species: PetSpecies = .cat,
         coat: CatCoat,
+        frenchieCoat: FrenchieCoat = .puppy,
         customCoat: CustomCatProfile? = nil,
         proportion: CatProportion = .classic,
         face: CatFace = .natural,
@@ -42,7 +46,9 @@ public struct CatMiniPreview: NSViewRepresentable {
         showPlatform: Bool = false,
         activeDirection: Int? = nil
     ) {
+        self.species = species
         self.coat = coat
+        self.frenchieCoat = frenchieCoat
         self.customCoat = customCoat
         self.face = face
         self.proportion = proportion
@@ -62,7 +68,9 @@ public struct CatMiniPreview: NSViewRepresentable {
 
     public func updateNSView(_ nsView: CatStaticCanvasView, context: Context) {
         let changed =
+            nsView.species != species ||
             nsView.coat != coat ||
+            nsView.frenchieCoat != frenchieCoat ||
             nsView.customCoat != customCoat ||
             nsView.face != face ||
             nsView.proportion != proportion ||
@@ -76,7 +84,9 @@ public struct CatMiniPreview: NSViewRepresentable {
             nsView.activeDirection != activeDirection
 
         guard changed else { return }
+        nsView.species = species
         nsView.coat = coat
+        nsView.frenchieCoat = frenchieCoat
         nsView.customCoat = customCoat
         nsView.face = face
         nsView.proportion = proportion
@@ -94,7 +104,9 @@ public struct CatMiniPreview: NSViewRepresentable {
 
 public final class CatStaticCanvasView: NSView {
     private struct RenderKey: Hashable {
+        let species: PetSpecies
         let coat: CatCoat
+        let frenchieCoat: FrenchieCoat
         let customCoat: CustomCatProfile?
         let proportion: CatProportion
         let face: CatFace
@@ -114,7 +126,9 @@ public final class CatStaticCanvasView: NSView {
     private static var sharedCacheOrder: [RenderKey] = []
     private static let maxCachedThumbnails = 64
 
+    public var species: PetSpecies = .cat
     public var coat: CatCoat = .black
+    public var frenchieCoat: FrenchieCoat = .puppy
     public var customCoat: CustomCatProfile? = nil
     public var face: CatFace = .natural
     public var proportion: CatProportion = .classic
@@ -140,7 +154,9 @@ public final class CatStaticCanvasView: NSView {
 
     private func makeRenderKey(pw: Int, ph: Int) -> RenderKey {
         RenderKey(
+            species: species,
             coat: coat,
+            frenchieCoat: frenchieCoat,
             customCoat: customCoat,
             proportion: proportion, face: face,
             furLength: furLength,
@@ -189,7 +205,9 @@ public final class CatStaticCanvasView: NSView {
                         yaw: yaw,
                         pixelsPerUnit: side * ppuRatio,
                         options: CatRenderer.RenderOptions(
+                            species: species,
                             coat: coat,
+                            frenchieCoat: frenchieCoat,
                             customCoat: customCoat,
                             proportion: proportion, face: face,
                             furLength: furLength,
@@ -396,18 +414,31 @@ public struct MenuBarPopoverView: View {
         self.onContentHeightChange = onContentHeightChange
     }
 
-    private let quickTriggers: [(label: String, icon: String, clip: CatClip)] = [
-        ("喵呜", "waveform", .meow),
-        ("呼噜", "heart.fill", .purrAndTurn),
-        ("伸懒腰", "arrow.up.left.and.arrow.down.right", .stretch),
-        ("打滚", "arrow.2.circlepath", .roll),
-        ("农民揣", "pawprint.fill", .loaf),
-        ("睡觉", "moon.zzz.fill", .sleep),
-        ("洗脸", "drop.fill", .wash),
-        ("舔爪", "pawprint.fill", .lick),
-        ("急刹车", "stop.circle", .brake),
-        ("探头", "eye.fill", .peek)
-    ]
+    private var quickTriggers: [(label: String, icon: String, clip: CatClip)] {
+        if settings.species == .frenchie {
+            return [
+                ("汪汪", "waveform", .meow),
+                ("转圈", "heart.fill", .purrAndTurn),
+                ("伸懒腰", "arrow.up.left.and.arrow.down.right", .stretch),
+                ("打滚", "arrow.2.circlepath", .roll),
+                ("睡觉", "moon.zzz.fill", .sleep),
+                ("急刹车", "stop.circle", .brake),
+                ("探头", "eye.fill", .peek)
+            ]
+        }
+        return [
+            ("喵呜", "waveform", .meow),
+            ("呼噜", "heart.fill", .purrAndTurn),
+            ("伸懒腰", "arrow.up.left.and.arrow.down.right", .stretch),
+            ("打滚", "arrow.2.circlepath", .roll),
+            ("农民揣", "pawprint.fill", .loaf),
+            ("睡觉", "moon.zzz.fill", .sleep),
+            ("洗脸", "drop.fill", .wash),
+            ("舔爪", "pawprint.fill", .lick),
+            ("急刹车", "stop.circle", .brake),
+            ("探头", "eye.fill", .peek)
+        ]
+    }
 
     private var estimatedInitialHeight: CGFloat {
         var h: CGFloat = 338
@@ -477,9 +508,12 @@ public struct MenuBarPopoverView: View {
     private var headerSection: some View {
         HStack(spacing: 10) {
             CatMiniPreview(
+                species: settings.species,
                 coat: settings.coat,
+                frenchieCoat: settings.frenchieCoat,
                 customCoat: settings.activeCustomCoat,
-                proportion: settings.proportion, face: settings.face,
+                proportion: settings.proportion,
+                face: settings.species == .frenchie ? .natural : settings.face,
                 furLength: settings.furLength,
                 clip: settings.isEnabled ? .idle : .sleep,
                 progress: 0.15,
@@ -491,7 +525,7 @@ public struct MenuBarPopoverView: View {
                 .overlay(Circle().stroke(CatTheme.line, lineWidth: 1))
 
             VStack(alignment: .leading, spacing: 1) {
-                Text("NekoCursor 1.3")
+                Text("NekoCursor 1.4")
                     .font(.system(size: 16, weight: .bold, design: .rounded))
                     .foregroundStyle(CatTheme.ink)
                 HStack(spacing: 5) {
@@ -564,45 +598,96 @@ public struct MenuBarPopoverView: View {
     // MARK: - Coat Palette
 
     private var coatSection: some View {
-        VStack(alignment: .leading, spacing: settings.showCoatSection ? 8 : 0) {
+        let matchingCustomCoats = settings.customCoats.filter { $0.resolvedSpecies == settings.species }
+        let coatSummary: String = {
+            if settings.species == .frenchie {
+                return "法斗 · \(settings.activeCoatDisplayName) · \(settings.proportion.displayName)"
+            }
+            return "\(settings.activeCoatDisplayName) · \(settings.proportion.displayName) · \(settings.furLength.displayName)"
+        }()
+        return VStack(alignment: .leading, spacing: settings.showCoatSection ? 8 : 0) {
             collapsibleHeader(
                 title: "毛色与体型",
                 icon: "pawprint.fill",
-                summary: "\(settings.activeCoatDisplayName) · \(settings.proportion.displayName) · \(settings.furLength.displayName)",
+                summary: coatSummary,
                 isExpanded: $settings.showCoatSection
             )
 
             if settings.showCoatSection {
-            HStack(spacing: 4) {
-                ForEach(CatCoat.allCases) { coat in
-                    let selected = (settings.activeCustomCoatID == nil) && (settings.coat == coat)
-                    Button {
-                        settings.selectBuiltInCoat(coat)
-                    } label: {
-                        VStack(spacing: 4) {
-                            CatMiniPreview(coat: coat, proportion: settings.proportion, face: settings.face, furLength: settings.furLength, clip: .sit, progress: 0.0, yaw: -.pi / 4.0, ppuRatio: 0.50)
-                                .frame(width: 42, height: 42)
-                                .background(selected ? CatTheme.paper : CatTheme.ground.opacity(0.75), in: Circle())
-                                .overlay(
-                                    Circle()
-                                        .stroke(selected ? CatTheme.amber : CatTheme.line, lineWidth: selected ? 2.5 : 1)
+            choice("品种", PetSpecies.allCases, Binding(
+                get: { settings.species },
+                set: { settings.selectSpecies($0) }
+            )) { $0.displayName }
+
+            if settings.species == .frenchie {
+                HStack(spacing: 4) {
+                    ForEach(FrenchieCoat.allCases) { fCoat in
+                        let selected = (settings.activeCustomCoatID == nil) && (settings.frenchieCoat == fCoat)
+                        Button {
+                            settings.selectBuiltInFrenchieCoat(fCoat)
+                        } label: {
+                            VStack(spacing: 4) {
+                                CatMiniPreview(
+                                    species: .frenchie,
+                                    coat: .black,
+                                    frenchieCoat: fCoat,
+                                    proportion: settings.proportion,
+                                    face: .natural,
+                                    furLength: .short,
+                                    clip: .sit,
+                                    progress: 0.0,
+                                    yaw: 0,
+                                    ppuRatio: 0.39
                                 )
-                            Text(coat.displayName)
-                                .font(.system(size: 9.5, weight: selected ? .bold : .medium))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                                .foregroundStyle(selected ? CatTheme.ink : CatTheme.text)
+                                    .frame(width: 42, height: 42)
+                                    .background(selected ? CatTheme.paper : CatTheme.ground.opacity(0.75), in: Circle())
+                                    .overlay(
+                                        Circle()
+                                            .stroke(selected ? CatTheme.amber : CatTheme.line, lineWidth: selected ? 2.5 : 1)
+                                    )
+                                Text(fCoat.displayName)
+                                    .font(.system(size: 9.5, weight: selected ? .bold : .medium))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                    .foregroundStyle(selected ? CatTheme.ink : CatTheme.text)
+                            }
+                            .frame(maxWidth: .infinity)
                         }
-                        .frame(maxWidth: .infinity)
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+                }
+            } else {
+                HStack(spacing: 4) {
+                    ForEach(CatCoat.allCases) { coat in
+                        let selected = (settings.activeCustomCoatID == nil) && (settings.coat == coat)
+                        Button {
+                            settings.selectBuiltInCoat(coat)
+                        } label: {
+                            VStack(spacing: 4) {
+                                CatMiniPreview(species: .cat, coat: coat, proportion: settings.proportion, face: settings.face, furLength: settings.furLength, clip: .sit, progress: 0.0, yaw: -.pi / 4.0, ppuRatio: 0.50)
+                                    .frame(width: 42, height: 42)
+                                    .background(selected ? CatTheme.paper : CatTheme.ground.opacity(0.75), in: Circle())
+                                    .overlay(
+                                        Circle()
+                                            .stroke(selected ? CatTheme.amber : CatTheme.line, lineWidth: selected ? 2.5 : 1)
+                                    )
+                                Text(coat.displayName)
+                                    .font(.system(size: 9.5, weight: selected ? .bold : .medium))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                    .foregroundStyle(selected ? CatTheme.ink : CatTheme.text)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
 
-            if !settings.customCoats.isEmpty {
+            if !matchingCustomCoats.isEmpty {
                 Divider().overlay(CatTheme.line)
                 HStack(spacing: 6) {
-                    Text("我的自定义小猫")
+                    Text(settings.species == .frenchie ? "我的自定义法斗" : "我的自定义小猫")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(CatTheme.text)
                     Spacer()
@@ -620,13 +705,17 @@ public struct MenuBarPopoverView: View {
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(settings.customCoats) { custom in
+                        ForEach(matchingCustomCoats) { custom in
                             let selected = settings.activeCustomCoatID == custom.id
                             Button {
                                 settings.selectCustomCoat(custom.id)
                             } label: {
                                 VStack(spacing: 3) {
-                                    CatMiniPreview(coat: .black, customCoat: custom,
+                                    CatMiniPreview(
+                                        species: custom.resolvedSpecies,
+                                        coat: .black,
+                                        frenchieCoat: settings.frenchieCoat,
+                                        customCoat: custom,
                                         proportion: custom.resolvedProportion ?? settings.proportion,
                                         face: custom.faceShape.flatMap(CatFace.init) ?? settings.face,
                                         furLength: custom.furLength.flatMap(CatFurLength.init) ?? settings.furLength, clip: .sit, progress: 0.0, yaw: -.pi / 4.0, ppuRatio: 0.50)
@@ -653,10 +742,14 @@ public struct MenuBarPopoverView: View {
             Divider().overlay(CatTheme.line)
 
             choice("体型", CatProportion.allCases, $settings.proportion) { $0.displayName }
-            choice("脸型", CatFace.allCases, $settings.face) { $0.displayName }
-            choice("毛长", CatFurLength.allCases, $settings.furLength) { $0.displayName }
+            if settings.species == .cat {
+                choice("脸型", CatFace.allCases, $settings.face) { $0.displayName }
+                choice("毛长", CatFurLength.allCases, $settings.furLength) { $0.displayName }
+            }
             choice("性格", CatPersonality.allCases, $settings.personality) { $0.displayName }
-                .help("安静关闭自主动作，温顺偶尔理毛，活泼更容易急刹和探头。")
+                .help(settings.species == .frenchie
+                    ? "安静关闭自主动作，温顺偶尔互动，活泼更容易急刹和探头。"
+                    : "安静关闭自主动作，温顺偶尔理毛，活泼更容易急刹和探头。")
             } // end if showCoatSection
         }
         .padding(11)
@@ -691,7 +784,7 @@ public struct MenuBarPopoverView: View {
             if settings.showSizeSection {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Label("小猫尺寸", systemImage: "arrow.up.left.and.down.right.magnifyingglass")
+                    Label(settings.species == .frenchie ? "法斗尺寸" : "小猫尺寸", systemImage: "arrow.up.left.and.down.right.magnifyingglass")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(CatTheme.ink)
                     Spacer()
@@ -847,7 +940,7 @@ public struct MenuBarPopoverView: View {
             }
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
-                reactionChip(title: "音量喵叫", icon: "speaker.wave.3", isOn: $settings.reactToVolume)
+                reactionChip(title: settings.species == .frenchie ? "音量汪叫" : "音量喵叫", icon: "speaker.wave.3", isOn: $settings.reactToVolume)
                 reactionChip(title: "晃动互动", icon: "hand.wave", isOn: $settings.reactToShake)
                 reactionChip(title: "滚轮翻滚", icon: "computermouse", isOn: $settings.reactToScroll)
                 reactionChip(title: "静止打盹", icon: "moon.zzz", isOn: $settings.idleSleepEnabled)
@@ -895,7 +988,7 @@ public struct MenuBarPopoverView: View {
                         Image(systemName: "bell.badge.fill")
                             .font(.system(size: 10.5, weight: .bold))
                             .foregroundStyle(CatTheme.text)
-                        Text("喵喵提醒")
+                        Text(settings.species == .frenchie ? "汪汪提醒" : "喵喵提醒")
                             .font(.system(size: 11.5, weight: .bold))
                             .foregroundStyle(CatTheme.ink)
                         Spacer()
@@ -911,7 +1004,7 @@ public struct MenuBarPopoverView: View {
                                 }
                             }
                         } else {
-                            Text("到点喵 3 声")
+                            Text(settings.species == .frenchie ? "到点汪 3 声" : "到点喵 3 声")
                                 .font(.system(size: 10.5, weight: .medium))
                                 .foregroundStyle(CatTheme.text)
                         }

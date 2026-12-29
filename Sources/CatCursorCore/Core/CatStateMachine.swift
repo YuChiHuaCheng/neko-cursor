@@ -6,6 +6,7 @@ public struct CatBehaviorConfig: Equatable, Sendable {
     public var reactToVolume: Bool
     public var reactToShake: Bool
     public var reactToScroll: Bool
+    public var species: PetSpecies = .cat
     public var personality: CatPersonality = .gentle
     public var proportion: CatProportion = .round
     public var idleSleepEnabled: Bool
@@ -1246,7 +1247,7 @@ public final class CatStateMachine: @unchecked Sendable {
             edgeVisited = true
             peekYaw = edge
             reaction = .peek
-        } else if !didGroom, !chasing, perchState == .settled,
+        } else if config.species == .cat, !didGroom, !chasing, perchState == .settled,
                   idleDuration > (lively ? 1.35 : 2.65), idleDuration < 5.5 {
             didGroom = true
             reaction = nextGroom
@@ -1282,6 +1283,15 @@ public final class CatStateMachine: @unchecked Sendable {
                 return
             }
             if idleDuration >= 2.4 {
+                if config.species == .frenchie {
+                    // Frenchies sit comfortably until drowsy -> lie down (skip cat-only 农民揣 loaf)
+                    isDrowsySitting = config.idleSleepEnabled && idleDuration >= 5.0
+                    if currentClip != .sit {
+                        sitAnchorPointer = pointerPosition
+                        switchClip(to: .sit, blendDuration: 0.14)
+                    }
+                    return
+                }
                 isDrowsySitting = config.idleSleepEnabled && idleDuration >= 5.9
                 if currentClip != .loaf {
                     sitAnchorPointer = pointerPosition

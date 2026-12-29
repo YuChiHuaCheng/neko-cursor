@@ -9,7 +9,9 @@ public final class AppSettings: ObservableObject {
     private enum Keys {
         static let lastCoatChange = "catcursor.lastCoatChange"
         static let isEnabled = "catcursor.isEnabled"
+        static let species = "catcursor.species"
         static let coat = "catcursor.coat"
+        static let frenchieCoat = "catcursor.frenchieCoat"
         static let activeCustomCoatID = "catcursor.activeCustomCoatID"
         static let proportion = "catcursor.proportion"
         static let face = "catcursor.faceShape"
@@ -40,8 +42,16 @@ public final class AppSettings: ObservableObject {
         didSet { defaults.set(isEnabled, forKey: Keys.isEnabled) }
     }
 
+    @Published public var species: PetSpecies {
+        didSet { defaults.set(species.rawValue, forKey: Keys.species) }
+    }
+
     @Published public var coat: CatCoat {
         didSet { defaults.set(coat.rawValue, forKey: Keys.coat) }
+    }
+
+    @Published public var frenchieCoat: FrenchieCoat {
+        didSet { defaults.set(frenchieCoat.rawValue, forKey: Keys.frenchieCoat) }
     }
 
     /// Optional ID of an active JSON-defined custom cat profile (from `custom-coats.json`).
@@ -58,14 +68,19 @@ public final class AppSettings: ObservableObject {
     /// Loaded custom cat profiles from `~/Library/Application Support/CatCursor/custom-coats.json`.
     @Published public var customCoats: [CustomCatProfile] = []
 
-    /// Resolved active custom cat profile, or `nil` when using a built-in coat.
+    /// Resolved active custom cat profile, or `nil` when using a built-in coat or a different species.
     public var activeCustomCoat: CustomCatProfile? {
         guard let id = activeCustomCoatID else { return nil }
-        return customCoats.first(where: { $0.id == id })
+        guard let profile = customCoats.first(where: { $0.id == id }) else { return nil }
+        return profile.resolvedSpecies == species ? profile : nil
     }
 
     public var activeCoatDisplayName: String {
-        activeCustomCoat?.name ?? coat.displayName
+        if let custom = activeCustomCoat { return custom.name }
+        switch species {
+        case .cat: return coat.displayName
+        case .frenchie: return frenchieCoat.displayName
+        }
     }
 
     /// Overall silhouette proportion preset.
@@ -169,7 +184,14 @@ public final class AppSettings: ObservableObject {
     public init(defaults: UserDefaults = .standard, customCoatsURL: URL? = nil) {
         self.defaults = defaults
         self.isEnabled = defaults.object(forKey: Keys.isEnabled) as? Bool ?? true
+        self.species = (defaults.string(forKey: Keys.species).flatMap(PetSpecies.init)) ?? .cat
         self.coat = (defaults.string(forKey: Keys.coat).flatMap(CatCoat.init)) ?? .black
+        let savedFrenchie = defaults.string(forKey: Keys.frenchieCoat)
+        let restoredFrenchie = savedFrenchie.map(FrenchieCoat.restored(from:)) ?? .puppy
+        self.frenchieCoat = restoredFrenchie
+        if let savedFrenchie, savedFrenchie != restoredFrenchie.rawValue {
+            defaults.set(restoredFrenchie.rawValue, forKey: Keys.frenchieCoat)
+        }
         self.activeCustomCoatID = defaults.string(forKey: Keys.activeCustomCoatID)
         self.proportion = (defaults.string(forKey: Keys.proportion).flatMap(CatProportion.init)) ?? .round
         face = defaults.string(forKey: Keys.face).flatMap(CatFace.init) ?? .natural
@@ -249,12 +271,30 @@ public final class AppSettings: ObservableObject {
     }
 
     public func selectBuiltInCoat(_ newCoat: CatCoat) {
+        species = .cat
         activeCustomCoatID = nil
         coat = newCoat
     }
 
+    public func selectBuiltInFrenchieCoat(_ newCoat: FrenchieCoat) {
+        species = .frenchie
+        activeCustomCoatID = nil
+        frenchieCoat = newCoat
+    }
+
+    public func selectSpecies(_ newSpecies: PetSpecies) {
+        guard species != newSpecies else { return }
+        species = newSpecies
+        if let id = activeCustomCoatID,
+           let profile = customCoats.first(where: { $0.id == id }),
+           profile.resolvedSpecies != newSpecies {
+            activeCustomCoatID = nil
+        }
+    }
+
     public func selectCustomCoat(_ id: String) {
         if let profile = customCoats.first(where: { $0.id == id }) {
+            species = profile.resolvedSpecies
             activeCustomCoatID = id
             if let value = profile.faceShape.flatMap(CatFace.init) { face = value }
             if let value = profile.personality.flatMap(CatPersonality.init) { personality = value }

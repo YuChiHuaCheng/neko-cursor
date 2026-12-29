@@ -20,6 +20,10 @@ private func handleUtilityFlagsIfPresent() -> Bool {
         exportVisualQASheet(to: args[idx + 1])
         return true
     }
+    if let idx = args.firstIndex(of: "--render-frenchie-qa"), idx + 1 < args.count {
+        exportFrenchieQASheet(to: args[idx + 1])
+        return true
+    }
     if let idx = args.firstIndex(of: "--preview-custom"), idx + 2 < args.count {
         let jsonPath = args[idx + 1]
         let outPath = args[idx + 2]
@@ -428,6 +432,64 @@ private func exportClipStrip(clip: CatClip, to path: String) {
             )
         }
     }
+    guard let cgImg = ctx.makeImage() else { exit(1) }
+    writePNG(image: cgImg, to: path)
+}
+
+/// Compare the same views and actions across every built-in Frenchie coat.
+private func exportFrenchieQASheet(to path: String) {
+    let samples: [(clip: CatClip, progress: Double, yaw: Double, ppu: Double)] = [
+        (.sit, 0, 0, 98), (.sit, 0, .pi / 2, 98), (.sit, 0, .pi, 98),
+        (.walk, 0.20, -0.7, 92), (.run, 0.36, .pi / 2, 92),
+        (.sleep, 0.35, -0.65, 98), (.meow, 0.4, 0, 82), (.sit, 0, 0, 46)
+    ]
+    let cols = FrenchieCoat.allCases.count
+    let rows = samples.count
+    let cell = 260
+    let width = cols * cell
+    let height = rows * cell
+    let cs = CGColorSpaceCreateDeviceRGB()
+    guard let ctx = CGContext(
+        data: nil,
+        width: width,
+        height: height,
+        bitsPerComponent: 8,
+        bytesPerRow: width * 4,
+        space: cs,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else { exit(1) }
+
+    ctx.setFillColor(CGColor(srgbRed: 0.918, green: 0.918, blue: 0.918, alpha: 1.0))
+    ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+    for idx in 0..<(rows * cols) {
+        let col = idx % cols
+        let row = rows - 1 - idx / cols
+        let s = samples[idx / cols]
+        let rect = CGRect(x: col * cell, y: row * cell, width: cell, height: cell)
+        let card = rect.insetBy(dx: 10, dy: 10)
+        ctx.setFillColor(CGColor(srgbRed: 0.965, green: 0.965, blue: 0.953, alpha: 1.0))
+        ctx.addPath(CGPath(roundedRect: card, cornerWidth: 20, cornerHeight: 20, transform: nil))
+        ctx.fillPath()
+
+        let pose = CatAnimations.evaluate(clip: s.clip, progress: s.progress, yaw: s.yaw)
+        CatRenderer.draw(
+            in: ctx,
+            rect: card,
+            pose: pose,
+            yaw: s.yaw,
+            pixelsPerUnit: s.ppu,
+            options: CatRenderer.RenderOptions(
+                species: .frenchie,
+                coat: .black,
+                frenchieCoat: FrenchieCoat.allCases[col],
+                proportion: .round,
+                showShadow: true,
+                showPlatform: false
+            )
+        )
+    }
+
     guard let cgImg = ctx.makeImage() else { exit(1) }
     writePNG(image: cgImg, to: path)
 }

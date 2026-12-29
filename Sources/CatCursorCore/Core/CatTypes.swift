@@ -52,6 +52,31 @@ public enum CatClip: String, CaseIterable, Codable, Sendable, Identifiable {
         }
     }
 
+    /// Whether this animation clip applies to the given companion species.
+    public func isSupported(for species: PetSpecies) -> Bool {
+        if species == .frenchie {
+            switch self {
+            case .loaf, .wash, .lick:
+                return false
+            default:
+                return true
+            }
+        }
+        return true
+    }
+
+    /// Species-appropriate display label (e.g. "汪汪" / "开心转圈" for Frenchie).
+    public func displayName(for species: PetSpecies) -> String {
+        if species == .frenchie {
+            switch self {
+            case .meow: return "汪汪"
+            case .purrAndTurn: return "开心转圈"
+            default: break
+            }
+        }
+        return displayName
+    }
+
     /// Exact logical frame count from cat-cursor-xi.vercel.app `CatClips`.
     public var frameCount: Int {
         switch self {
@@ -178,6 +203,56 @@ public enum CatFurLength: String, CaseIterable, Codable, Sendable, Identifiable 
         switch self {
         case .short: return "顺滑干练短毛"
         case .long: return "蓬松围脖大尾巴"
+        }
+    }
+}
+
+/// Supported desktop companion species.
+public enum PetSpecies: String, CaseIterable, Codable, Sendable, Identifiable {
+    case cat
+    case frenchie
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .cat: return "猫咪"
+        case .frenchie: return "法斗"
+        }
+    }
+}
+
+/// Built-in French Bulldog coat presets.
+public enum FrenchieCoat: String, CaseIterable, Codable, Sendable, Identifiable {
+    case puppy
+    case white
+    case black
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .puppy: return "小法斗"
+        case .white: return "奶白法斗"
+        case .black: return "炭黑法斗"
+        }
+    }
+
+    public var next: Self {
+        switch self {
+        case .puppy: return .white
+        case .white: return .black
+        case .black: return .puppy
+        }
+    }
+
+    // Resolve saved selections from the retired presets without offering them in the picker.
+    static func restored(from value: String) -> Self {
+        switch value {
+        case "cream", "pied": return .white
+        case "brindle": return .black
+        case "fawn": return .puppy
+        default: return Self(rawValue: value) ?? .puppy
         }
     }
 }

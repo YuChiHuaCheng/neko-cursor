@@ -41,7 +41,7 @@ public struct CatPalette: Sendable {
         self.sticker = sticker
     }
 
-    private static func hex(_ rgb: UInt32, alpha: CGFloat = 1.0) -> CGColor {
+    static func hex(_ rgb: UInt32, alpha: CGFloat = 1.0) -> CGColor {
         let r = CGFloat((rgb >> 16) & 0xFF) / 255.0
         let g = CGFloat((rgb >> 8) & 0xFF) / 255.0
         let b = CGFloat(rgb & 0xFF) / 255.0
@@ -137,6 +137,10 @@ public struct CatPalette: Sendable {
                 sticker: hex(0xF6F6F3)
             )
         }
+    }
+
+    public static func palette(for coat: FrenchieCoat) -> CatPalette {
+        FrenchiePalette.colors(for: coat).base
     }
 
     public static func palette(for custom: CustomCatProfile) -> CatPalette {
@@ -258,6 +262,9 @@ private final class RigWorkspace {
             cachedCustomProfile = custom
             cachedCustomPalette = built
             return built
+        }
+        if options.species == .frenchie {
+            return CatPalette.palette(for: options.frenchieCoat)
         }
         return CatPalette.palette(for: options.coat)
     }
@@ -399,12 +406,20 @@ private final class RigWorkspace {
         return idx
     }
 
-    func buildEllipsoids(rig: SolvedCatRig, pose: CatPose, proportion: CatProportion, furLength: CatFurLength, hi: Bool) {
+    func buildEllipsoids(
+        rig: SolvedCatRig,
+        pose: CatPose,
+        proportion: CatProportion,
+        furLength: CatFurLength,
+        species: PetSpecies = .cat,
+        hi: Bool
+    ) {
         count = 0
         spans.removeAll(keepingCapacity: true)
 
-        let m = CatRigSpec.ProportionMetrics.metrics(for: proportion)
-        let isLong = (furLength == .long)
+        let isFrenchie = (species == .frenchie)
+        let m = CatRigSpec.ProportionMetrics.metrics(for: proportion, species: species)
+        let isLong = !isFrenchie && (furLength == .long)
         let bodyFluff: Double = isLong ? 1.11 : 1.0
         let legFluff: Double = isLong ? 1.12 : 1.0
         let frame = rig.frame
@@ -452,15 +467,15 @@ private final class RigWorkspace {
         // 1. Torso & Neck (`FA`)
         var startIdx = count
         let slScale = min(max(pow(28.0 / max(rig.spineLen, 8.0), 0.25), 0.93), 1.13)
-        let rPelvis = (1 + 0.11 * proportion.softness * up) * mix(CatRigSpec.bodyPelvis.0, CatRigSpec.bodyPelvis.1, up) * slScale * m.bodyScale * bodyFluff
+        let rPelvis = (1 + 0.11 * proportion.softness * up) * mix(CatRigSpec.bodyPelvis.0, CatRigSpec.bodyPelvis.1, up) * slScale * m.bodyScale * bodyFluff * (isFrenchie ? 0.88 : 1.0)
         // Compress the belly on landing, spread it when sitting and tuck it into a ball in rolls.
         let belly = 1 + proportion.softness * (0.12 * up + 0.55 * (1 - pose.root.squash) + 0.08 * abs(sin(pose.root.pitch)))
-        let rMid = belly * mix(CatRigSpec.bodyMid.0, CatRigSpec.bodyMid.1, up) * slScale * m.bodyScale * bodyFluff
+        let rMid = belly * mix(CatRigSpec.bodyMid.0, CatRigSpec.bodyMid.1, up) * slScale * m.bodyScale * bodyFluff * (isFrenchie ? 0.90 : 1.0)
         // The neck ends inside the skull. Keep the ruff behind the face even on
         // long-haired bodies with a small or independently scaled head.
         let skullDepth = rig.headAxisZ.length * m.skull.2
-        let rChest = mix(CatRigSpec.bodyChest.0, CatRigSpec.bodyChest.1, up) * slScale * m.bodyScale * bodyFluff
-        let rNeck = min(0.78 * skullDepth, mix(CatRigSpec.bodyNeck.0, CatRigSpec.bodyNeck.1, up) * m.neckScale * (isLong ? 1.24 : 1.0))
+        let rChest = mix(CatRigSpec.bodyChest.0, CatRigSpec.bodyChest.1, up) * slScale * m.bodyScale * bodyFluff * (isFrenchie ? 1.12 : 1.0)
+        let rNeck = min(0.86 * skullDepth, mix(CatRigSpec.bodyNeck.0, CatRigSpec.bodyNeck.1, up) * m.neckScale * (isLong ? 1.24 : 1.0))
         let uSteps = hi ? 10 : 5
         let dSteps = hi ? 8 : 3
 
@@ -562,12 +577,12 @@ private final class RigWorkspace {
             }
         }
 
-        // 3. 12-segment Tail (`Qq = 5`) — swells into a glorious fluffy plume for long-haired cats!
+        // 3. 12-segment Tail (`Qq = 5`) — long cat tail or short Frenchie screw-tail nub
         startIdx = count
         let tailN = CatRigSpec.tailN
         for i in 0...tailN {
-            addSphere(Self.partTail, rig.tail[i], SolvedCatRig.tailRadius(Double(i), proportion: proportion, furLength: furLength), floorY: nil)
-            if hi && i < tailN {
+            addSphere(Self.partTail, rig.tail[i], SolvedCatRig.tailRadius(Double(i), proportion: proportion, furLength: furLength, species: species), floorY: nil)
+            if hi && !isFrenchie && i < tailN {
                 let pPrev = rig.tail[max(0, i - 1)]
                 let pCur = rig.tail[i]
                 let pNext = rig.tail[i + 1]
@@ -577,7 +592,7 @@ private final class RigWorkspace {
                     (9.0 * (pCur.y + pNext.y) - pPrev.y - pNext2.y) / 16.0,
                     (9.0 * (pCur.z + pNext.z) - pPrev.z - pNext2.z) / 16.0
                 )
-                addSphere(Self.partTail, midPt, SolvedCatRig.tailRadius(Double(i) + 0.5, proportion: proportion, furLength: furLength), floorY: nil)
+                addSphere(Self.partTail, midPt, SolvedCatRig.tailRadius(Double(i) + 0.5, proportion: proportion, furLength: furLength, species: species), floorY: nil)
             }
         }
         spans.append(Span(part: Self.partTail, a: startIdx, b: count - 1, rim: 1))
@@ -595,14 +610,23 @@ private final class RigWorkspace {
             }
         }
 
-        // 4. Skull (`lA = 6`) + Iconic Ragdoll/Persian Fluffy Cheek-Tuft Locks!
+        // 4. Skull (`lA = 6`) + Frenchie round cheeks & 3D peanut 嘴努子 OR Ragdoll/Persian cheek tufts
         let hx = rig.headAxisX
         let hy = rig.headAxisY
         let hz = rig.headAxisZ
         let sk = m.skull
         startIdx = count
         addOriented(Self.partSkull, rig.head, hx, hy, hz, sk.0, sk.1, sk.2)
-        spans.append(Span(part: Self.partSkull, a: startIdx, b: count - 1, rim: 2))
+        spans.append(Span(part: Self.partSkull, a: startIdx, b: startIdx, rim: 2))
+
+        if isFrenchie {
+            for side in [1.0, -1.0] {
+                let jIdx = count
+                let cheekPos = rig.headPoint(side * sk.0 * 0.48, -sk.1 * 0.24, sk.2 * 0.14)
+                addOriented(Self.partSkull, cheekPos, hx, hy, hz, sk.0 * 0.58, sk.1 * 0.48, sk.2 * 0.50)
+                spans.append(Span(part: Self.partSkull, a: jIdx, b: jIdx, rim: 0))
+            }
+        }
 
         if isLong {
             // Iconic fluffy cheek sideburn tufts (two soft staggered fur locks flaring outward on each cheek!)
@@ -624,13 +648,13 @@ private final class RigWorkspace {
             (Self.partEarL, 1.0, pose.earL),
             (Self.partEarR, -1.0, pose.earR)
         ]
-        let earSteps = hi ? 12 : 6
+        let earSteps = hi ? 12 : (isFrenchie ? 8 : 6)
         for (partId, side, earParam) in earSpecs {
             startIdx = count
             for d in 0..<earSteps {
                 let u = Double(d) / Double(earSteps - 1)
-                let wa = m.earH * (0.4 * u + 0.6 * u * u)
-                let sl = CatRigSolver.earSlice(side: side, ear: earParam, depth: wa, proportion: proportion)
+                let wa = isFrenchie ? (m.earH * u) : (m.earH * (0.4 * u + 0.6 * u * u))
+                let sl = CatRigSolver.earSlice(side: side, ear: earParam, depth: wa, proportion: proportion, species: species)
                 let ca = cos(sl.a), sa = sin(sl.a)
                 let cb = cos(sl.b), sb = sin(sl.b)
                 @inline(__always)
@@ -649,14 +673,16 @@ private final class RigWorkspace {
                     partId,
                     rig.headPoint(sl.x, sl.y, sl.z),
                     earAxis(1, 0, 0), earAxis(0, 1, 0), earAxis(0, 0, 1),
-                    sl.hw, 1.0 + 0.03 * wa, sl.th
+                    sl.hw, isFrenchie ? (2.2 + 0.04 * wa) : (1.0 + 0.03 * wa), sl.th
                 )
             }
             spans.append(Span(part: partId, a: startIdx, b: count - 1, rim: 3))
-            // Weld ear root smoothly into skull
-            let weldStart = count - 1
-            addOriented(Self.partSkull, rig.head, hx, hy, hz, sk.0 * 0.995, sk.1 * 0.995, sk.2 * 0.995)
-            spans.append(Span(part: partId, a: weldStart, b: count - 1, rim: 0))
+            // Weld cat ear root via convex hull into skull; skip for Frenchie so its round apple forehead dome stays crisp & un-webbed!
+            if !isFrenchie {
+                let weldStart = count - 1
+                addOriented(Self.partSkull, rig.head, hx, hy, hz, sk.0 * 0.995, sk.1 * 0.995, sk.2 * 0.995)
+                spans.append(Span(part: partId, a: weldStart, b: count - 1, rim: 0))
+            }
         }
     }
 
@@ -868,7 +894,7 @@ private final class RigWorkspace {
     }
 
     /// Builds and smoothly blends the 9-part SDF fields into `mergedSDF` (`bA` in `rig.js`).
-    func evaluateSDF(scale: Double, dirStep: Int, rig: SolvedCatRig, pose: CatPose, proportion: CatProportion) {
+    func evaluateSDF(scale: Double, dirStep: Int, rig: SolvedCatRig, pose: CatPose, proportion: CatProportion, species: PetSpecies = .cat) {
         ensureGrid(scale: scale)
         let total = gridW * gridH
         var touched = [Bool](repeating: false, count: 9)
@@ -900,7 +926,10 @@ private final class RigWorkspace {
         }
         let rootY = pose.root.y
         let up = rig.up
-        let crouch = (1.0 - smooth(17.0, 24.0, rig.pelvis.y - rootY)) * (1.0 - smooth(0.2, 0.6, abs(pose.root.roll)))
+        // Skip cat-loaf belly bridging for Frenchies so sitting & standing ALWAYS show cute distinct stubby paws!
+        let crouch = (species == .frenchie)
+            ? 0.0
+            : (1.0 - smooth(17.0, 24.0, rig.pelvis.y - rootY)) * (1.0 - smooth(0.2, 0.6, abs(pose.root.roll)))
         if crouch > 0.02 {
             var feet: [(idx: Int, up: Double)] = []
             for sp in spans where sp.rim == 1 && sp.part != Self.partTail {
@@ -939,8 +968,8 @@ private final class RigWorkspace {
             blurGrid(&partSDF[legPart], passes: blurCount(1.1), bounds: partBounds(partId: legPart))
         }
 
-        let legMelt = Float(0.5 + 4.5 * (1.0 - crouch))
-        let earMelt = Float(CatRigSpec.ProportionMetrics.metrics(for: proportion).earMelt)
+        let legMelt = Float(species == .frenchie ? 1.5 : (0.5 + 4.5 * (1.0 - crouch)))
+        let earMelt = Float(CatRigSpec.ProportionMetrics.metrics(for: proportion, species: species).earMelt)
 
         @inline(__always) func smin(_ a: Float, _ b: Float, _ k: Float) -> Float {
             let h = k - abs(a - b)
@@ -962,11 +991,12 @@ private final class RigWorkspace {
             sharpSDF[t] = v
         }
 
-        blurGrid(&mergedSDF, passes: blurCount(1.7))
+        blurGrid(&mergedSDF, passes: blurCount(species == .frenchie ? 1.05 : 1.7))
 
-        // Restore crisp pointed ear tips & smooth-min merge tail
+        // Restore crisp pointed ear tips (cat only — Frenchie keeps smooth rounded bat ears!) & smooth-min merge tail
         let tipL = CatRigSolver.projectRigYDown(rig.earL.tip)
         let tipR = CatRigSolver.projectRigYDown(rig.earR.tip)
+        let sharpenEars = (species != .frenchie)
         let gw = gridW
         let gh = gridH
         let x0 = gridX0
@@ -977,12 +1007,14 @@ private final class RigWorkspace {
             let py = y0 + Double(row) * step
             for col in 0..<gw {
                 let px = x0 + Double(col) * step
-                let dL = (px - tipL.x) * (px - tipL.x) + (py - tipL.y) * (py - tipL.y)
-                let dR = (px - tipR.x) * (px - tipR.x) + (py - tipR.y) * (py - tipR.y)
-                let dMin = min(dL, dR)
-                if dMin < 144.0 {
-                    let blend = Float(smooth(4.0, 12.0, dMin.squareRoot()))
-                    mergedSDF[qIdx] = sharpSDF[qIdx] + (mergedSDF[qIdx] - sharpSDF[qIdx]) * blend
+                if sharpenEars {
+                    let dL = (px - tipL.x) * (px - tipL.x) + (py - tipL.y) * (py - tipL.y)
+                    let dR = (px - tipR.x) * (px - tipR.x) + (py - tipR.y) * (py - tipR.y)
+                    let dMin = min(dL, dR)
+                    if dMin < 144.0 {
+                        let blend = Float(smooth(4.0, 12.0, dMin.squareRoot()))
+                        mergedSDF[qIdx] = sharpSDF[qIdx] + (mergedSDF[qIdx] - sharpSDF[qIdx]) * blend
+                    }
                 }
                 mergedSDF[qIdx] = smin(mergedSDF[qIdx], partSDF[Self.partTail][qIdx], 5.0)
                 qIdx += 1
@@ -1092,7 +1124,9 @@ private final class RigWorkspace {
 
 public enum CatRenderer {
     public struct RenderOptions: Sendable {
+        public var species: PetSpecies
         public var coat: CatCoat
+        public var frenchieCoat: FrenchieCoat
         public var customCoat: CustomCatProfile?
         public var proportion: CatProportion
         public var face: CatFace
@@ -1103,8 +1137,19 @@ public enum CatRenderer {
         public var platformActiveDirection: Int? // 0..7 compass dots for Mechanism view
         public var stickerOutlineScale: Double
 
+        var isPuppy: Bool { species == .frenchie && customCoat == nil }
+
+        /// Keep the cursor's physical perch and contact point. Only the seated
+        /// puppy turns to look at the viewer as it settles on the desktop.
+        public func desktopYaw(for snapshot: CatFrameSnapshot) -> Double {
+            guard isPuppy else { return snapshot.yaw }
+            return snapshot.yaw * (1 - snapshot.pose.seatedWeight)
+        }
+
         public init(
+            species: PetSpecies = .cat,
             coat: CatCoat = .black,
+            frenchieCoat: FrenchieCoat = .puppy,
             customCoat: CustomCatProfile? = nil,
             proportion: CatProportion = .classic,
             face: CatFace = .natural,
@@ -1115,7 +1160,9 @@ public enum CatRenderer {
             platformActiveDirection: Int? = nil,
             stickerOutlineScale: Double = 1.0
         ) {
+            self.species = species
             self.coat = coat
+            self.frenchieCoat = frenchieCoat
             self.customCoat = customCoat
             self.proportion = proportion
             self.face = face
@@ -1196,8 +1243,6 @@ public enum CatRenderer {
         pose.chest.y -= softness * compression * 1.4 * stride
         pose.tail.lift += softness * 0.16 * compression * stride
 
-        let ws = RigWorkspace.current()
-        let palette = ws.palette(for: options)
         let rigScale = CatProjection.rigScale(for: pixelsPerUnit)
         let anchorX = rect.midX
         let anchorY = rect.midY - CGFloat(pixelsPerUnit * CatProjection.renderAnchorYFactor)
@@ -1227,10 +1272,40 @@ public enum CatRenderer {
         }
 
         // Solve 3D skeleton IK & build initial low-res ellipsoids for ground shadow
+        let species = options.species
         let proportion = options.proportion
-        let furLength = options.furLength
-        let rig = CatRigSolver.solve(pose, proportion: proportion, face: options.face)
-        ws.buildEllipsoids(rig: rig, pose: pose, proportion: proportion, furLength: furLength, hi: false)
+        let puppy = options.isPuppy
+        let furLength = species == .frenchie ? .short : options.furLength
+        let rig = CatRigSolver.solve(pose, proportion: proportion, face: options.face, species: species, puppy: puppy)
+        var stickerTop: Double?
+        if puppy {
+            drawFX(in: ctx, rig: rig, pose: pose, layer: .back, species: species, viewBounds: viewRectRig)
+            ctx.saveGState()
+            stickerTop = FrenchieSticker.draw(in: ctx, pose: pose, options: options)
+            ctx.restoreGState()
+        } else {
+            let ws = RigWorkspace.current()
+            drawRig(in: ctx, ws: ws, pose: pose, rig: rig, palette: ws.palette(for: options), options: options,
+                    furLength: furLength, effScale: effScale, hi: hi, dirStep: dirStep, viewRectRig: viewRectRig)
+        }
+
+        // 9. Front-layer comic FX (front stars, Zzz, hearts, MEOW!/WOOF! bubble, front paw impact)
+        drawFX(in: ctx, rig: rig, pose: pose, layer: .front, species: species, stickerTop: stickerTop, viewBounds: viewRectRig)
+
+        // 10. Optional colorful 3D bone rig overlay (`xV`)
+        if options.showBones {
+            drawBones(in: ctx, rig: rig, scale: rigScale)
+        }
+    }
+
+    private static func drawRig(
+        in ctx: CGContext, ws: RigWorkspace, pose: CatPose, rig: SolvedCatRig,
+        palette: CatPalette, options: RenderOptions, furLength: CatFurLength,
+        effScale: Double, hi: Bool, dirStep: Int, viewRectRig: (Double, Double, Double, Double)
+    ) {
+        let species = options.species
+        let proportion = options.proportion
+        ws.buildEllipsoids(rig: rig, pose: pose, proportion: proportion, furLength: furLength, species: species, hi: false)
 
         // 1. Multi-layer projected 3D ellipsoid ground shadow (`Aq`)
         if options.showShadow {
@@ -1238,14 +1313,14 @@ public enum CatRenderer {
         }
 
         // 2. Back-layer FX (back orbiting stars, purr arcs, rear paw impact)
-        drawFX(in: ctx, rig: rig, pose: pose, layer: .back, viewBounds: viewRectRig)
+        drawFX(in: ctx, rig: rig, pose: pose, layer: .back, species: species, viewBounds: viewRectRig)
 
         // 3. Hi-res ellipsoids (if high scale) + support projection + 9-part SDF metaball blend
         if hi {
-            ws.buildEllipsoids(rig: rig, pose: pose, proportion: proportion, furLength: furLength, hi: true)
+            ws.buildEllipsoids(rig: rig, pose: pose, proportion: proportion, furLength: furLength, species: species, hi: true)
         }
         ws.projectSupports(dirStep: dirStep)
-        ws.evaluateSDF(scale: effScale, dirStep: dirStep, rig: rig, pose: pose, proportion: proportion)
+        ws.evaluateSDF(scale: effScale, dirStep: dirStep, rig: rig, pose: pose, proportion: proportion, species: species)
 
         // 4. Die-cut white sticker outline (`iso = outline * stickerOutlineScale`, 6 smoothing passes)
         if options.stickerOutlineScale > 0.01 {
@@ -1264,7 +1339,7 @@ public enum CatRenderer {
         ctx.addPath(furPath)
         ctx.fillPath()
 
-        // 6. Optional coat markings clipped inside fur silhouette (stripes, custom patches, white markings)
+        // 6. Optional coat markings clipped inside fur silhouette (stripes, custom patches, white markings, Frenchie masks/ears)
         ctx.saveGState()
         ctx.addPath(furPath)
         ctx.clip()
@@ -1278,6 +1353,9 @@ public enum CatRenderer {
             if let white = custom.whiteMarkings {
                 drawCustomWhiteMarkings(in: ctx, rig: rig, white: white, proportion: proportion, furLength: furLength)
             }
+            if species == .frenchie {
+                drawFrenchieInnerEars(in: ctx, rig: rig, pose: pose, proportion: proportion, innerColor: CGColor(srgbRed: 0.85, green: 0.64, blue: 0.61, alpha: 0.85))
+            }
         } else if let stripeColor = palette.stripe {
             drawStripes(in: ctx, ws: ws, rig: rig, pose: pose, stripeColor: stripeColor, proportion: proportion, furLength: furLength, hi: hi)
             if options.coat == .lihuaWhite {
@@ -1288,29 +1366,35 @@ public enum CatRenderer {
         }
         ctx.restoreGState()
 
-        // 7. 3D geodesic skull decals (eyes, Xianchan mouth patch/nose, mouth/tongue/fangs, forehead loading spinner)
-        drawFace(
-            in: ctx,
-            ws: ws,
-            rig: rig,
-            pose: pose,
-            palette: palette,
-            customPatches: options.customCoat?.patches,
-            proportion: proportion,
-            effScale: effScale,
-            hi: hi
-        )
+        // 7. 3D geodesic skull decals (eyes, nose, mouth/tongue, forehead loading spinner)
+        if species == .frenchie {
+            drawCustomFrenchieFace(
+                in: ctx,
+                ws: ws,
+                rig: rig,
+                pose: pose,
+                palette: palette,
+                proportion: proportion,
+                effScale: effScale,
+                hi: hi
+            )
+        } else {
+            drawFace(
+                in: ctx,
+                ws: ws,
+                rig: rig,
+                pose: pose,
+                palette: palette,
+                customPatches: options.customCoat?.patches,
+                proportion: proportion,
+                effScale: effScale,
+                hi: hi
+            )
+        }
 
         // 8. 3D depth-aware crease/rim highlights (`zq`)
         drawDepthRim(in: ctx, ws: ws, rig: rig, rimColor: palette.rim, effScale: effScale)
 
-        // 9. Front-layer comic FX (front stars, Zzz, hearts, MEOW! bubble, front paw impact)
-        drawFX(in: ctx, rig: rig, pose: pose, layer: .front, viewBounds: viewRectRig)
-
-        // 10. Optional colorful 3D bone rig overlay (`xV`)
-        if options.showBones {
-            drawBones(in: ctx, rig: rig, scale: rigScale)
-        }
     }
 
     // MARK: - Quadratic Bezier Loop Path Builder (`Xq`)
@@ -2199,6 +2283,67 @@ public enum CatRenderer {
         }
     }
 
+    /// Renders bold, clean rounded-dome inner-ear bowls on the front face of chibi Frenchie bat ears.
+    private static func drawFrenchieInnerEars(
+        in ctx: CGContext,
+        rig: SolvedCatRig,
+        pose: CatPose,
+        proportion: CatProportion,
+        innerColor: CGColor
+    ) {
+        let m = CatRigSpec.ProportionMetrics.metrics(for: proportion, species: .frenchie)
+        let sinE = CatRigSpec.sinElev
+        let cosE = CatRigSpec.cosElev
+        let hz = rig.headAxisZ.normalized()
+        let hx = rig.headAxisX.normalized()
+        let hy = rig.headAxisY.normalized()
+
+        let earSpecs: [(Double, CatPose.Ear)] = [(1.0, pose.earL), (-1.0, pose.earR)]
+        for (side, earParam) in earSpecs {
+            let earNormal = (hz * 0.92 + hx * (side * 0.22) + hy * 0.08).normalized()
+            let facing = earNormal.y * sinE + earNormal.z * cosE
+            let vis = smooth(0.05, 0.34, facing)
+            guard vis > 0.02 else { continue }
+
+            // Sample full lush rounded-dome inner-ear oval leaving an even crisp fur border all around
+            let steps = 14
+            var leftEdge: [CGPoint] = []
+            var rightEdge: [CGPoint] = []
+            leftEdge.reserveCapacity(steps)
+            rightEdge.reserveCapacity(steps)
+
+            for i in 0..<steps {
+                let t = Double(i) / Double(steps - 1)
+                let u = 0.07 + 0.72 * t
+                let wa = m.earH * u
+                let sl = CatRigSolver.earSlice(side: side, ear: earParam, depth: wa, proportion: proportion, species: .frenchie)
+                // Broad lush rounded-dome inner ear oval leaving an even crisp fur border all around
+                let dome = pow(max(0.0, sin(t * .pi)), 0.28)
+                let innerHW = sl.hw * (0.74 * dome)
+                let zFront = sl.z + sl.th * 0.54
+
+                let pIn = CatRigSolver.projectRigYDown(rig.headPoint(sl.x - side * innerHW, sl.y, zFront))
+                let pOut = CatRigSolver.projectRigYDown(rig.headPoint(sl.x + side * innerHW, sl.y, zFront))
+                leftEdge.append(CGPoint(x: pIn.x, y: pIn.y))
+                rightEdge.append(CGPoint(x: pOut.x, y: pOut.y))
+            }
+
+            ctx.saveGState()
+            ctx.setAlpha(CGFloat(vis))
+            ctx.setFillColor(innerColor)
+            ctx.beginPath()
+            for (i, pt) in leftEdge.enumerated() {
+                if i == 0 { ctx.move(to: pt) } else { ctx.addLine(to: pt) }
+            }
+            for pt in rightEdge.reversed() {
+                ctx.addLine(to: pt)
+            }
+            ctx.closePath()
+            ctx.fillPath()
+            ctx.restoreGState()
+        }
+    }
+
     // MARK: - 3D Geodesic Skull Decals (`CV`, `BV`, `DV`)
 
     private struct DecalPoint {
@@ -2214,9 +2359,10 @@ public enum CatRenderer {
         az: Double,
         el: Double,
         proportion: CatProportion = .classic,
+        species: PetSpecies = .cat,
         depthBias: Double = 0.3
     ) -> (Double, Double) -> DecalPoint {
-        let sk = CatRigSpec.ProportionMetrics.metrics(for: proportion).skull
+        let sk = CatRigSpec.ProportionMetrics.metrics(for: proportion, species: species).skull
         let hx = rig.headAxisX
         let hy = rig.headAxisY
         let hz = rig.headAxisZ
@@ -2295,6 +2441,258 @@ public enum CatRenderer {
             }
         }
         ctx.strokePath()
+    }
+
+    /// 3D geodesic flat-vector chibi Frenchie face:
+    /// Big dark round eyes framed by a crisp pale-cream sclera ring (zero busy glints or hard strokes),
+    /// clean single pebble-oval button nose atop the 3-lobed peanut muzzle cloud, and a cute pink tongue on WOOF!/happy!
+    private static func drawCustomFrenchieFace(
+        in ctx: CGContext,
+        ws: RigWorkspace,
+        rig: SolvedCatRig,
+        pose: CatPose,
+        palette: CatPalette,
+        proportion: CatProportion = .classic,
+        effScale: Double,
+        hi: Bool
+    ) {
+        let pm = CatRigSpec.ProportionMetrics.metrics(for: proportion, species: .frenchie)
+        let eyes = pose.eyes
+        let minW = 0.95 / effScale
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+
+        let openVal = clamp(eyes.open, 0.0, 1.25)
+        let happyVal = clamp(eyes.happy, 0.0, 1.0)
+        let dizzyVal = clamp(eyes.dizzy, 0.0, 1.0)
+
+        // 1. Wide-set flat-vector cream-ring chibi eyes (left +1, right -1)
+        for side in [1.0, -1.0] {
+            let decal = makeSkullDecal(
+                ws: ws, rig: rig,
+                az: side * pm.eyeAz + clamp(eyes.lookX, -1, 1) * 0.09,
+                el: pm.eyeEl + clamp(eyes.lookY, -1, 1) * 0.09,
+                proportion: proportion,
+                species: .frenchie,
+                depthBias: 2.2
+            )
+            let vis = smooth(0.06, 0.24, decal(0, 0).f)
+            if vis <= 0 { continue }
+
+            ctx.saveGState()
+            ctx.setAlpha(CGFloat(vis))
+
+            let ringColor = (side < 0 ? (palette.rightEye ?? palette.eye) : palette.eye)
+            let closedArcColor = palette.lid
+
+            if dizzyVal > 0.5 {
+                ctx.setStrokeColor(closedArcColor)
+                let segs = hi ? 44 : 30
+                let phase = eyes.phase * side
+                let maxR = pm.eyeR + 0.4
+                var pts: [DecalPoint] = []
+                pts.reserveCapacity(segs + 1)
+                for i in 0...segs {
+                    let u = Double(i) / Double(segs)
+                    let ang = u * tau * 2.15 + phase
+                    let rad = maxR * (0.06 + 0.94 * u)
+                    pts.append(decal(cos(ang) * rad * side, sin(ang) * rad))
+                }
+                strokeDecal(in: ctx, pts: pts, closed: false, width: CatRigSpec.eyeW * 0.96, minWidth: minW)
+                ctx.restoreGState()
+                continue
+            }
+
+            let radius = pm.eyeR * mix(1.0, 0.75, dizzyVal * 2.0)
+            let segs = hi ? 40 : 26
+            let p = min(openVal, 1.0)
+            var topLift = p > 0.12 ? mix(0.3, 1.0, (p - 0.12) / 0.88) : mix(-0.5, 0.3, p / 0.12)
+            var botDrop = mix(-0.5, -1.0, min(1.0, p / 0.3))
+            if openVal > 1.0 {
+                topLift = openVal
+                botDrop = -openVal
+            }
+            topLift = mix(topLift, 0.62, happyVal)
+            botDrop = mix(botDrop, 0.62, happyVal)
+            let yOff = mix(mix(1.2, 0.0, p), -2.0, happyVal)
+            let xScale = mix(1.0, 1.04, max(happyVal, 1.0 - p))
+
+            let aperture = max(0.0, topLift - botDrop)
+            let pupilAlpha = smooth(0.20, 0.46, aperture)
+            let closedAlpha = 1.0 - smooth(0.24, 0.54, aperture)
+
+            func buildEyeLoop(scaleR: Double) -> [DecalPoint] {
+                var out: [DecalPoint] = []
+                out.reserveCapacity(segs)
+                let r = radius * scaleR
+                for k in 0..<segs {
+                    let ang = Double(k) / Double(segs) * tau
+                    let sv = sin(ang), cv = cos(ang)
+                    let lx = cv * r * xScale
+                    let ly = yOff + r * (sv > 0 ? topLift * sv : -botDrop * sv)
+                    out.append(decal(lx, ly))
+                }
+                return out
+            }
+
+            func fillEyeLoop(_ pts: [DecalPoint], color: CGColor, alpha: Double) {
+                let visible = pts.filter(\.ok)
+                guard visible.count >= 3, alpha > 0.01 else { return }
+                ctx.saveGState()
+                ctx.setAlpha(CGFloat(vis * alpha))
+                ctx.setFillColor(color)
+                ctx.beginPath()
+                for (i, pt) in visible.enumerated() {
+                    let cg = CGPoint(x: pt.u, y: pt.v)
+                    if i == 0 { ctx.move(to: cg) } else { ctx.addLine(to: cg) }
+                }
+                ctx.closePath()
+                ctx.fillPath()
+                ctx.restoreGState()
+            }
+
+            // Flat-vector sticker eye: crisp pale-cream outer ring disc + big solid dark-espresso inner circle!
+            if pupilAlpha > 0.01 {
+                fillEyeLoop(buildEyeLoop(scaleR: 1.24), color: ringColor, alpha: pupilAlpha)
+                fillEyeLoop(buildEyeLoop(scaleR: 0.92), color: palette.pupil ?? CatPalette.colInk, alpha: pupilAlpha)
+            }
+
+            // Smooth closed/sleepy/happy eyelid arc ONLY when eye is closing or smiling!
+            if closedAlpha > 0.02 {
+                let arcPts = buildEyeLoop(scaleR: 1.0)
+                ctx.saveGState()
+                ctx.setAlpha(CGFloat(vis * closedAlpha))
+                ctx.setStrokeColor(closedArcColor)
+                strokeDecal(in: ctx, pts: arcPts, closed: true, width: CatRigSpec.eyeW * mix(1.05, 1.22, happyVal), minWidth: minW)
+                ctx.restoreGState()
+            }
+            ctx.restoreGState()
+        }
+
+        // 2. Clean single pebble-oval button nose + optional WOOF!/happy pink tongue (ZERO wrinkles or mouth lines!)
+        let muzzleDecal = makeSkullDecal(
+            ws: ws, rig: rig,
+            az: 0.0, el: -0.14,
+            proportion: proportion,
+            species: .frenchie,
+            depthBias: 5.4
+        )
+        let muzzleVis = smooth(0.02, 0.22, muzzleDecal(0, 0).f)
+        if muzzleVis > 0.02 {
+            let s = pm.skull.0 / 38.6
+            ctx.saveGState()
+            ctx.setAlpha(CGFloat(muzzleVis))
+
+            // 2a. Open mouth / happy pink tongue peeking cleanly from the bottom of the peanut muzzle cloud
+            let barkOpen = clamp(pose.mouth.open, 0.0, 1.15)
+            let happyPant = smooth(0.35, 0.85, happyVal) * 0.52
+            let tongueShow = max(barkOpen, happyPant)
+            if tongueShow > 0.05 {
+                let segs = hi ? 28 : 18
+                func fillMuzzlePoly(_ coords: [(Double, Double)], color: CGColor) {
+                    let mapped = coords.map { muzzleDecal($0.0, $0.1) }.filter(\.ok)
+                    guard mapped.count >= 3 else { return }
+                    ctx.setFillColor(color)
+                    ctx.beginPath()
+                    for (i, pt) in mapped.enumerated() {
+                        let cg = CGPoint(x: pt.u, y: pt.v)
+                        if i == 0 { ctx.move(to: cg) } else { ctx.addLine(to: cg) }
+                    }
+                    ctx.closePath()
+                    ctx.fillPath()
+                }
+
+                if barkOpen > 0.08 {
+                    let bw = mix(3.4, 7.2, min(1.0, barkOpen).squareRoot()) * s
+                    let bh = 8.4 * barkOpen * s
+                    var cavity: [(Double, Double)] = []
+                    for i in 0..<segs {
+                        let ang = Double(i) / Double(segs) * tau
+                        let su = sin(ang), cu = cos(ang)
+                        cavity.append((cu * bw, (-7.4 - bh * 0.25) * s + su * (su > 0 ? bh * 0.35 : bh * 0.65)))
+                    }
+                    fillMuzzlePoly(cavity, color: palette.mouth)
+                }
+
+                let tw = mix(2.8, 4.8, min(1.0, tongueShow)) * s
+                let th = mix(3.0, 6.2, min(1.0, tongueShow)) * s
+                var tongue: [(Double, Double)] = []
+                for i in 0..<segs {
+                    let ang = Double(i) / Double(segs) * tau
+                    let su = sin(ang), cu = cos(ang)
+                    let widen = su < 0 ? 1.08 : 0.86
+                    tongue.append((cu * tw * widen, (-8.0 - th * 0.35) * s + su * th * 0.55))
+                }
+                fillMuzzlePoly(tongue, color: CGColor(srgbRed: 0.955, green: 0.52, blue: 0.56, alpha: 1.0))
+            }
+
+            // 2b. Single clean plump pebble-oval button nose centered near top of peanut muzzle cloud
+            let noseFill = CGColor(srgbRed: 0.20, green: 0.125, blue: 0.088, alpha: 1.0)
+            let noseSegs = hi ? 28 : 20
+            var nosePts: [DecalPoint] = []
+            nosePts.reserveCapacity(noseSegs)
+            let nRx = 5.8 * s
+            let nRy = 3.8 * s
+            let nCy = 4.8 * s
+            for i in 0..<noseSegs {
+                let ang = Double(i) / Double(noseSegs) * tau
+                let ca = cos(ang), sa = sin(ang)
+                let xW = sa > 0 ? 1.04 : 0.88
+                let pt = muzzleDecal(ca * nRx * xW, nCy + sa * nRy)
+                if pt.ok { nosePts.append(pt) }
+            }
+            if nosePts.count >= 4 {
+                ctx.setFillColor(noseFill)
+                ctx.beginPath()
+                for (i, pt) in nosePts.enumerated() {
+                    let cg = CGPoint(x: pt.u, y: pt.v)
+                    if i == 0 { ctx.move(to: cg) } else { ctx.addLine(to: cg) }
+                }
+                ctx.closePath()
+                ctx.fillPath()
+            }
+            ctx.restoreGState()
+        }
+
+        // 3. Forehead 8-spoke loading spinner
+        let sinE = CatRigSpec.sinElev
+        let cosE = CatRigSpec.cosElev
+        let spinVis = clamp(pose.spinner.alpha, 0.0, 1.0) * smooth(-0.5, -0.15, rig.headAxisZ.y * sinE + rig.headAxisZ.z * cosE)
+        if spinVis > 0.01 {
+            let decal = makeSkullDecal(ws: ws, rig: rig, az: 0, el: CatRigSpec.spinEl, proportion: proportion, species: .frenchie, depthBias: 5.0)
+            let spinR = CatRigSpec.spinR
+            let halfSeg = (CatRigSpec.spokeL - CatRigSpec.spokeW) * 0.5
+            let capR = CatRigSpec.spokeW * 0.5
+            let phase = pose.spinner.phase - floor(pose.spinner.phase)
+
+            for q in 0..<8 {
+                let ang = Double(q) / 8.0 * tau
+                let sa = sin(ang), ca = cos(ang)
+                @inline(__always) func spokePt(_ o: Double, _ oa: Double) -> DecalPoint {
+                    decal(-(sa * o) - ca * oa, ca * o - sa * oa)
+                }
+                let centerPt = spokePt(spinR, 0)
+                let spokeVis = centerPt.ok ? smooth(0.16, 0.42, centerPt.f) : 0.0
+                if spokeVis < 0.02 { continue }
+
+                let k = (phase - Double(q) / 8.0) - floor(phase - Double(q) / 8.0)
+                let shade = smooth(0.12, 0.98, k)
+                let r = mix(palette.spinLight.0, palette.spinDark.0, shade) / 255.0
+                let g = mix(palette.spinLight.1, palette.spinDark.1, shade) / 255.0
+                let b = mix(palette.spinLight.2, palette.spinDark.2, shade) / 255.0
+                ctx.setFillColor(CGColor(srgbRed: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: CGFloat(spinVis * spokeVis)))
+                ctx.beginPath()
+                for o in 0..<14 {
+                    let dir: Double = o < 7 ? 1.0 : -1.0
+                    let capAng = Double(o % 7) / 6.0 * .pi - .pi * 0.5 + (dir < 0 ? .pi : 0.0)
+                    let pt = spokePt(spinR + dir * halfSeg + cos(capAng) * capR, sin(capAng) * capR)
+                    let cg = CGPoint(x: pt.u, y: pt.v)
+                    if o == 0 { ctx.move(to: cg) } else { ctx.addLine(to: cg) }
+                }
+                ctx.closePath()
+                ctx.fillPath()
+            }
+        }
     }
 
     private static func drawFace(
@@ -2590,6 +2988,7 @@ public enum CatRenderer {
     private static let letterGlyphs: [Character: (width: Double, strokes: [[(Double, Double)]])] = [
         "M": (10.6, [[(0.2, 10.3), (0.9, 0.1), (4.7, 6.6), (8.5, -0.3), (9.5, 10.0)]]),
         "E": (6.6, [[(6.3, 0.2), (0.5, 0.0), (0.0, 9.8), (6.6, 10.1)], [(-0.3, 5.1), (5.3, 4.6)]]),
+        "F": (6.4, [[(6.1, 0.2), (0.5, 0.0), (0.0, 10.0)], [(-0.2, 5.0), (5.0, 4.6)]]),
         "O": (9.4, [[(5.4, -0.2), (1.5, 0.9), (-0.1, 5.2), (1.8, 9.4), (5.2, 10.1), (8.8, 8.0), (9.3, 4.0), (7.3, 0.6), (4.0, 0.1)]]),
         "W": (12.0, [[(0.0, -0.2), (2.8, 10.1), (6.0, 2.6), (8.9, 9.8), (12.1, -0.6)]]),
         "!": (1.2, [[(0.9, -0.9), (0.4, 6.3)], [(0.1, 9.7), (0.4, 10.0)]])
@@ -2670,14 +3069,20 @@ public enum CatRenderer {
         in ctx: CGContext,
         rig: SolvedCatRig,
         fx: CatFXState,
+        species: PetSpecies = .cat,
+        stickerTop: Double? = nil,
         viewBounds: (Double, Double, Double, Double)?
     ) {
         let loud = clamp(fx.loud, 0.0, 1.0)
         let meowVal = clamp(fx.meow, 0.0, 1.0)
-        let word = loud > 0.5 ? "MEOW!" : "MEOW"
+        let baseWord = (species == .frenchie) ? "WOOF" : "MEOW"
+        let word = loud > 0.5 ? "\(baseWord)!" : baseWord
         let spacing = 3.1
         let boilSeed = fx.boil * 31.0
-        let scale = mix(0.72, 1.0, loud) * mix(0.35, 1.0, meowVal)
+        var scale = mix(0.72, 1.0, loud) * mix(0.35, 1.0, meowVal)
+        if let top = stickerTop, let bounds = viewBounds {
+            scale = min(scale, max(0.45, (top - bounds.1 - 5) / 30))
+        }
 
         let chars = Array(word)
         var textWidth = -spacing
@@ -2689,7 +3094,8 @@ public enum CatRenderer {
         let head2D = CatRigSolver.projectRigYDown(rig.head)
         let biasX = clamp(rig.headAxisZ.x / CatRigSpec.headScale * 1.5, -1.0, 1.0)
         var bx = head2D.x + biasX * 24.0
-        var by = head2D.y - 53.5 - 4.0 * loud
+        var by = head2D.y - (species == .frenchie ? 66.5 : 53.5) - 4.0 * loud
+        if let top = stickerTop { by = min(by, top - ry - 4) }
         if let vb = viewBounds {
             bx = clamp(bx, vb.0 + rx + 5.0, max(vb.0 + rx + 5.0, vb.2 - rx - 5.0))
             by = clamp(by, vb.1 + ry + 4.5, max(vb.1 + ry + 4.5, vb.3))
@@ -2806,6 +3212,8 @@ public enum CatRenderer {
         rig: SolvedCatRig,
         pose: CatPose,
         layer: FXLayer,
+        species: PetSpecies = .cat,
+        stickerTop: Double? = nil,
         viewBounds: (Double, Double, Double, Double)?
     ) {
         let fx = pose.fx
@@ -2862,7 +3270,7 @@ public enum CatRenderer {
                 if alpha < 0.02 { continue }
                 let sz = mix(2.4, 5.4, u)
                 let px = head2D.x + 17.0 + u * 17.0 + sin(u * 7.0) * 2.2
-                let py = head2D.y - 20.0 - u * 30.0
+                let py = min(head2D.y - 20.0, stickerTop ?? .infinity) - u * 30.0
                 let rot = -0.14 + 0.1 * sin(u * 6.0)
                 ctx.saveGState()
                 ctx.setAlpha(CGFloat(alpha))
@@ -2915,9 +3323,9 @@ public enum CatRenderer {
             }
         }
 
-        // 4. Hand-drawn MEOW! speech bubble (front layer)
+        // 4. Hand-drawn MEOW! / WOOF! speech bubble (front layer)
         if isFront && fx.meow > 0.01 {
-            drawMeowBubble(in: ctx, rig: rig, fx: fx, viewBounds: viewBounds)
+            drawMeowBubble(in: ctx, rig: rig, fx: fx, species: species, stickerTop: stickerTop, viewBounds: viewBounds)
         }
 
         // 5. Flanking purr vibration arcs (back layer)

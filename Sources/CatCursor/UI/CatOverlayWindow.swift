@@ -810,17 +810,20 @@ public final class CatOverlayWindow {
         if drawCat || scaleChanged || sizeChanged {
             let ppu = CatOverlayWindow.basePixelsPerUnit * settings.sizeScale
             let opts = CatRenderer.RenderOptions(
+                species: settings.species,
                 coat: settings.coat,
+                frenchieCoat: settings.frenchieCoat,
                 customCoat: settings.activeCustomCoat,
-                proportion: settings.proportion, face: settings.face,
-                furLength: settings.furLength,
-                showBones: settings.showBones,
+                proportion: settings.proportion,
+                face: settings.species == .frenchie ? .natural : settings.face,
+                furLength: settings.species == .frenchie ? .short : settings.furLength,
+                showBones: settings.species == .cat && settings.showBones,
                 showShadow: true,
                 showPlatform: false
             )
             catDrawSpec = CatDrawSpec(
                 pose: snapshot.pose,
-                yaw: snapshot.yaw,
+                yaw: opts.desktopYaw(for: snapshot),
                 ppu: ppu,
                 size: CGSize(width: desiredCatSize, height: desiredCatSize),
                 options: opts
